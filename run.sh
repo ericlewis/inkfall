@@ -3,17 +3,15 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: ./run.sh --unsafe-live [--pid PID] [--pipe | --tts say|elevenlabs|realtime] [options]
-       ./run.sh --stdin [--tts say|elevenlabs|realtime] [options]
+Usage: ./run.sh --unsafe-live [--pid PID] [--pipe | --tts say|elevenlabs] [options]
+       ./run.sh --stdin [--tts say|elevenlabs] [options]
 
   --unsafe-live   Attach to Skydive. LLDB pauses the app to copy each event.
   --pipe          Write JSON Lines to stdout without speech (also --tts none).
   --stdin         Read JSON Lines from stdin without attaching to Skydive.
   --tts say       Use macOS speech locally (default).
   --tts elevenlabs  Send completed lines to ElevenLabs using ELEVENLABS_API_KEY.
-  --tts realtime    Send completed lines to OpenAI using OPENAI_API_KEY.
-  --voice NAME    Mac voice, ElevenLabs voice ID (or ELEVENLABS_VOICE_ID),
-                  or OpenAI voice (default marin).
+  --voice NAME    Mac voice name or ElevenLabs voice ID (or ELEVENLABS_VOICE_ID).
   --mode MODE     complete (default) or stream (sentence chunks for say).
   --dry-run       Skip speech and API calls. --unsafe-live still attaches.
 EOF
@@ -75,7 +73,7 @@ if [[ -n $pid && ( $input != --unsafe-live || ! $pid =~ ^[1-9][0-9]*$ ) ]]; then
 fi
 
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-capture=(/usr/bin/env -u ELEVENLABS_API_KEY -u OPENAI_API_KEY /usr/bin/python3 "$repo_dir/inkfall.py" --unsafe-live)
+capture=(/usr/bin/env -u ELEVENLABS_API_KEY /usr/bin/python3 "$repo_dir/inkfall.py" --unsafe-live)
 if [[ -n $pid ]]; then
     capture+=(--pid "$pid")
 fi
@@ -88,33 +86,22 @@ case "$tts" in
         exec "${capture[@]}"
         ;;
     say)
-        unset ELEVENLABS_API_KEY OPENAI_API_KEY
+        unset ELEVENLABS_API_KEY
         speaker=(/usr/bin/python3 "$repo_dir/adapters/say/speak.py" --mode "$mode")
         ;;
-    elevenlabs|realtime)
+    elevenlabs)
         [[ $mode == complete ]] || usage_error 'Only say supports --mode stream.'
-        if [[ $tts == elevenlabs ]]; then
-            unset OPENAI_API_KEY
-            voice=${voice:-${ELEVENLABS_VOICE_ID:-}}
-            if [[ $dry_run != true ]]; then
-                [[ -n ${ELEVENLABS_API_KEY:-} ]] || usage_error 'Set ELEVENLABS_API_KEY for ElevenLabs playback.'
-                [[ -n $voice ]] || usage_error 'Pass --voice VOICE_ID or set ELEVENLABS_VOICE_ID.'
-            fi
-            if [[ -n $voice && ! $voice =~ ^[a-zA-Z0-9_-]{1,128}$ ]]; then
-                usage_error 'Invalid ElevenLabs voice ID.'
-            fi
-            name=ElevenLabsSpeaker
-            sources=("$repo_dir/adapters/elevenlabs/ElevenLabsStream.swift")
-        else
-            unset ELEVENLABS_API_KEY
-            if [[ $dry_run != true && -z ${OPENAI_API_KEY:-} ]]; then
-                usage_error 'Set OPENAI_API_KEY for Realtime playback.'
-            fi
-            name=RealtimeSpeaker
-            sources=()
+        voice=${voice:-${ELEVENLABS_VOICE_ID:-}}
+        if [[ $dry_run != true ]]; then
+            [[ -n ${ELEVENLABS_API_KEY:-} ]] || usage_error 'Set ELEVENLABS_API_KEY for ElevenLabs playback.'
+            [[ -n $voice ]] || usage_error 'Pass --voice VOICE_ID or set ELEVENLABS_VOICE_ID.'
         fi
-        sources+=("$repo_dir/adapters/PCMPlayer.swift" "$repo_dir/adapters/$tts/$name.swift")
-        binary="$repo_dir/.build/$name"
+        if [[ -n $voice && ! $voice =~ ^[a-zA-Z0-9_-]{1,128}$ ]]; then
+            usage_error 'Invalid ElevenLabs voice ID.'
+        fi
+        adapter="$repo_dir/adapters/elevenlabs"
+        sources=("$adapter/PCMPlayer.swift" "$adapter/ElevenLabsStream.swift" "$adapter/ElevenLabsSpeaker.swift")
+        binary="$repo_dir/.build/ElevenLabsSpeaker"
         rebuild=false
         for file in "${sources[@]}"; do
             [[ -f $file ]] || usage_error "Missing adapter source: $file"
@@ -126,7 +113,7 @@ case "$tts" in
             mkdir -p "$repo_dir/.build"
             temp=$(mktemp "$binary.XXXXXX")
             trap 'rm -f "$temp"' EXIT
-            /usr/bin/env -u OPENAI_API_KEY -u ELEVENLABS_API_KEY xcrun swiftc -parse-as-library -O "${sources[@]}" -o "$temp"
+            /usr/bin/env -u ELEVENLABS_API_KEY xcrun swiftc -parse-as-library -O "${sources[@]}" -o "$temp"
             mv "$temp" "$binary"
         fi
         speaker=("$binary")

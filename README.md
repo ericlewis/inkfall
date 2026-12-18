@@ -13,9 +13,8 @@
   <a href="#how-it-works">How it works</a>
 </p>
 
-**Inkfall gives Skydive a voice.** It reads replies aloud as they appear on
-your Mac. You can use an installed voice, choose a speech service, or pipe
-the text into your own app.
+**Inkfall gives Skydive a voice.** Listen to replies as they appear on your
+Mac. Choose a local voice or ElevenLabs, or pipe the text into your own app.
 
 Inkfall gets the text directly from Skydive. It takes no screenshots, uses
 no OCR, and leaves Skydive.app untouched.
@@ -49,41 +48,38 @@ running, use `pgrep -x Skydive` and select one with `--pid PID`.
 
 ## Voices
 
-| Adapter | Example | Where speech is generated |
-| --- | --- | --- |
-| [macOS `say`](adapters/say/speak.py) · default | `./run.sh --unsafe-live --tts say --voice Samantha` | On your Mac |
-| [ElevenLabs](adapters/elevenlabs/ElevenLabsStream.swift) | `./run.sh --unsafe-live --tts elevenlabs --voice VOICE_ID` | ElevenLabs |
-| [OpenAI Realtime](adapters/realtime/RealtimeSpeaker.swift) | `./run.sh --unsafe-live --tts realtime --voice marin` | OpenAI |
+### macOS `say`
 
-For **local speech**, run `say -v '?'` to list installed voices. Omit
-`--voice` to use the system default.
+Inkfall uses [`say`](adapters/say/speak.py) by default. Speech runs locally
+with your Mac’s system voice. Run `say -v '?'` to list installed voices,
+then pick one by name.
 
-The **cloud adapters** send each completed line, including any on-screen
-labels Inkfall picks up, to the selected provider. API charges may apply.
-The launcher builds each Swift adapter in `.build/` on first use. Keep
-keys in your environment. We’ve tested the cloud adapters offline, including
-a simulated ElevenLabs audio stream. Live cloud playback is unverified.
+```sh
+./run.sh --unsafe-live --tts say --voice Samantha
+```
 
-- **ElevenLabs** needs `ELEVENLABS_API_KEY`. Pass a voice ID with `--voice` or
-  set `ELEVENLABS_VOICE_ID`. It uses `eleven_flash_v2_5` and starts playing
-  [streamed audio](https://elevenlabs.io/docs/api-reference/text-to-speech/stream)
-  as it arrives.
-- **Realtime** needs `OPENAI_API_KEY`. It uses `gpt-realtime-2.1-mini` and
-  defaults to `marin`. The adapter compares the
-  [generated transcript](https://developers.openai.com/api/docs/guides/realtime-conversations)
-  with the captured words and warns if they differ. A match can’t guarantee
-  verbatim playback.
+### ElevenLabs
 
-Use `--dry-run` with any voice to skip audio and API calls. For a keyless
-test without the debugger, replace `--unsafe-live` with `--stdin` and pipe in
-a sample as in [Quick start](#quick-start). With `--unsafe-live`, a dry run still
-attaches to Skydive.
+Set `ELEVENLABS_API_KEY` in your environment. Pass a voice ID with
+`--voice` or set `ELEVENLABS_VOICE_ID`.
+
+```sh
+./run.sh --unsafe-live --tts elevenlabs --voice VOICE_ID
+```
+
+The [ElevenLabs adapter](adapters/elevenlabs/ElevenLabsStream.swift) sends
+each completed line to ElevenLabs, including any labels Inkfall picks up.
+API charges may apply. It uses `eleven_flash_v2_5` and plays
+[streamed audio](https://elevenlabs.io/docs/api-reference/text-to-speech/stream)
+as it arrives. The launcher builds the Swift adapter in `.build/` on first use.
+
+To try either adapter without sound or API calls, add `--dry-run`. Use
+`--stdin` with the [sample above](#quick-start) to skip live capture too.
 
 ### Changing your request
 
-When Skydive registers a new typed or spoken request, `say` and ElevenLabs
-stop playback and discard queued lines. For speech, that happens after
-Skydive processes what you said. Realtime currently keeps playing.
+Both adapters stop playback and discard queued lines when Skydive registers
+a new request. If you speak, that happens after Skydive processes what you said.
 
 Inkfall discards lines that were still being drawn when the new request
 arrived. Lines that start afterward have no task ID, so a late line from
@@ -132,8 +128,8 @@ when they match a prefix of the finished line.
 
 The default `--mode complete` speaks each line once. Only `say` supports
 `--mode stream`, which can split verified fragments into sentences. That
-option doesn’t make text arrive earlier. Both cloud adapters stream
-**audio** from completed lines.
+option doesn’t make text arrive earlier. ElevenLabs streams **audio** from
+completed lines.
 
 ## How it works
 
@@ -199,6 +195,9 @@ The marker itself is visible in process arguments.
 /usr/bin/python3 -m unittest discover -s tests
 /usr/bin/python3 tests/test_mock.py
 ```
+
+The ElevenLabs tests simulate streamed audio, interruptions, and service
+errors. Live ElevenLabs playback remains unverified.
 
 The second command exercises LLDB against a small test process. An early
 prototype froze Skydive. In a live trial with the revised loop, the captured

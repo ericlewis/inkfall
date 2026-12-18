@@ -39,7 +39,7 @@ class ElevenLabsTests(unittest.TestCase):
 
     def test_standalone_build_and_dry_run(self):
         environment = os.environ.copy()
-        for name in ("ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID", "OPENAI_API_KEY"):
+        for name in ("ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID"):
             environment.pop(name, None)
         line = {"type": "assistant_response", "id": "x", "text": "Hello\nthere!"}
         events = [dict(line, type="assistant_delta"), line, line,

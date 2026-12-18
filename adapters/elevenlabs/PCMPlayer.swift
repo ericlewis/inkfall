@@ -1,19 +1,11 @@
 import AVFoundation
 import Foundation
 
-enum PCMError: LocalizedError {
+private enum PCMError: Error {
     case invalidAudio
-    case playbackTimeout
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidAudio: "Invalid 24 kHz PCM audio."
-        case .playbackTimeout: "Audio playback timed out."
-        }
-    }
 }
 
-// Both services return mono signed 16-bit little-endian samples.
+// ElevenLabs pcm_24000 is mono signed 16-bit little-endian audio.
 final class PCMPlayer {
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
@@ -60,12 +52,6 @@ final class PCMPlayer {
         completion.enter()
         node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in
             completion.leave()
-        }
-    }
-
-    func waitForPlayback() throws {
-        if pending.wait(timeout: .now() + 300) == .timedOut {
-            throw PCMError.playbackTimeout
         }
     }
 

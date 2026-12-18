@@ -24,7 +24,7 @@ class LauncherTests(unittest.TestCase):
         (self.root / "inkfall.py").write_text(
             "import json, os, sys\n"
             "with open(os.environ['INKFALL_TEST_LOG'], 'a') as out:\n"
-            "    assert 'ELEVENLABS_API_KEY' not in os.environ and 'OPENAI_API_KEY' not in os.environ\n"
+            "    assert 'ELEVENLABS_API_KEY' not in os.environ\n"
             "    out.write(json.dumps(['capture', sys.argv[1:]]) + '\\n')\n"
             "print(json.dumps({'type': 'assistant_response', 'id': 'test', 'text': 'Hello'}))\n"
             "sys.exit(int(os.environ.get('INKFALL_TEST_TAP_EXIT', '0')))\n"
@@ -37,31 +37,24 @@ class LauncherTests(unittest.TestCase):
             "    out.write(json.dumps(['speaker', sys.argv[1:], sys.stdin.read()]) + '\\n')\n"
             "sys.exit(int(os.environ.get('INKFALL_TEST_SPEAK_EXIT', '0')))\n"
         )
-        adapter_dir = self.root / "adapters" / "realtime"
-        adapter_dir.mkdir(parents=True)
-        (adapter_dir / "RealtimeSpeaker.swift").write_text("// launcher fixture\n")
-        (self.root / "adapters" / "PCMPlayer.swift").write_text("// PCM fixture")
+        eleven = self.root / "adapters" / "elevenlabs"
+        eleven.mkdir()
+        for name in ("PCMPlayer.swift", "ElevenLabsSpeaker.swift", "ElevenLabsStream.swift"):
+            (eleven / name).touch()
         build_dir = self.root / ".build"
         build_dir.mkdir()
-        realtime = build_dir / "RealtimeSpeaker"
-        realtime.write_text(
+        binary = build_dir / "ElevenLabsSpeaker"
+        binary.write_text(
             "#!/usr/bin/python3\n"
             "import json, os, sys\n"
             "with open(os.environ['INKFALL_TEST_LOG'], 'a') as out:\n"
-            "    out.write(json.dumps(['realtime', sys.argv[1:], sys.stdin.read()]) + '\\n')\n"
+            "    out.write(json.dumps(['elevenlabs', sys.argv[1:], sys.stdin.read()]) + '\\n')\n"
         )
-        realtime.chmod(0o755)
-        eleven = self.root / "adapters" / "elevenlabs"
-        eleven.mkdir()
-        (eleven / "ElevenLabsSpeaker.swift").touch()
-        (eleven / "ElevenLabsStream.swift").touch()
-        binary = build_dir / "ElevenLabsSpeaker"
-        binary.write_text(realtime.read_text().replace("realtime", "elevenlabs"))
         binary.chmod(0o755)
 
     def run_launcher(self, *args, tap_exit=0, speak_exit=0, body="", extra_env=None):
         environment = os.environ.copy()
-        for variable in ("OPENAI_API_KEY", "ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID"):
+        for variable in ("ELEVENLABS_API_KEY", "ELEVENLABS_VOICE_ID"):
             environment.pop(variable, None)
         environment.update(extra_env or {})
         environment.update({
@@ -87,13 +80,10 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(self.run_launcher().returncode, 2)
         self.assertEqual(self.run_launcher("--unsafe-live", "--mode", "other").returncode, 2)
         self.assertEqual(self.run_launcher("--unsafe-live", "--tts", "other").returncode, 2)
-        self.assertEqual(self.run_launcher("--unsafe-live", "--tts", "realtime",
-                                           "--mode", "stream").returncode, 2)
         self.assertEqual(self.run_launcher("--unsafe-live", "--tts", "none",
                                            "--mode", "stream").returncode, 2)
         self.assertEqual(self.run_launcher("--unsafe-live", "--pipe",
                                            "--tts", "say").returncode, 2)
-        self.assertEqual(self.run_launcher("--unsafe-live", "--tts", "realtime").returncode, 2)
         self.assertEqual(self.run_launcher("--unsafe-live", "--pid", "0").returncode, 2)
         for flags in [
                 ["--stdin", "--unsafe-live"], ["--stdin", "--pipe"], ["--stdin", "--pid", "5"],
@@ -125,15 +115,6 @@ class LauncherTests(unittest.TestCase):
         )
         result = self.run_launcher("--unsafe-live")
         self.assertEqual(result.returncode, 7, result.stderr)
-
-    def test_selects_realtime_consumer_without_changing_capture(self):
-        result = self.run_launcher("--unsafe-live", "--tts", "realtime", "--voice",
-                                   "marin", "--dry-run")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
-        self.assertEqual(calls[0], ["capture", ["--unsafe-live"]])
-        self.assertEqual(calls[1][:2], ["realtime", ["--voice", "marin", "--dry-run"]])
-        self.assertIn('"text": "Hello"', calls[1][2])
 
     def test_elevenlabs_receives_piped_input_without_starting_a_capture(self):
         body = json.dumps({"type": "assistant_response", "id": "x", "text": "Hello!"})
