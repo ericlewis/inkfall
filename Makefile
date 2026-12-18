@@ -33,25 +33,31 @@ $(BUILD)/InkfallWatchdog: $(wildcard watchdog/*.swift) Makefile
 $(BUILD)/InkfallCapture: $(CAPTURE) $(LLDB_HEADERS) Makefile
 	$(call compile,-O $(LLDB_FLAGS))
 
-$(BUILD)/Fixture: tests/Fixture.swift Makefile
-	$(call compile,-Onone -module-name Fixture)
+$(BUILD)/FixtureMeter.o: tests/FixtureMeter.s Makefile
+	@mkdir -p "$(@D)"
+	/usr/bin/xcrun clang -target arm64-apple-macosx14.0 -c $< -o $@
+$(BUILD)/Fixture: tests/Fixture.swift $(BUILD)/FixtureMeter.o Makefile
+	$(call compile,-Onone -module-name Fixture $(BUILD)/FixtureMeter.o)
 $(BUILD)/DebuggerTests: $(filter-out capture/Main.swift,$(CAPTURE)) tests/DebuggerTests.swift $(LLDB_HEADERS) Makefile
 	$(call compile,-O -D CAPTURE_TESTS $(LLDB_FLAGS))
 test-debugger: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
-	@set -e; for mode in normal study parser sinks overflow invalid cancel preflight unarmed setup watchdog idle stall; do $(BUILD)/DebuggerTests "$$mode"; done
+	@set -e; for mode in normal study voice voice-echo voice-invalid voice-flood voice-missing \
+		voice-idle voice-finished voice-revoked voice-backlog parser sinks overflow invalid \
+		cancel preflight unarmed setup watchdog idle stall; do $(BUILD)/DebuggerTests "$$mode"; done
 test-livekit: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 	@$(BUILD)/DebuggerTests livekit
 
 TESTS = AdapterTests DiscoveryTests EventTests SentenceStudyTests LauncherTests SayTests ElevenLabsTests ElevenLabsVoicesTests ElevenLabsKeychainTests VoiceTests SkydiveBarTests MonitorTests MenuTests WatchdogTests
-TESTS += ElevenLabsPreviewTests SkydiveCompanionTests
+TESTS += ElevenLabsPreviewTests SkydiveCompanionTests PCMPlayerTests
 TEST_BINS = $(addprefix $(BUILD)/,$(TESTS))
 $(TEST_BINS): $(BUILD)/%: tests/%.swift Makefile
 	$(call compile,-warnings-as-errors)
 $(BUILD)/AdapterTests: $(ENGINES)
 $(BUILD)/LauncherTests: $(ENGINES)
-$(BUILD)/DiscoveryTests: capture/Discovery.swift capture/Verification.swift
+$(BUILD)/DiscoveryTests: capture/Discovery.swift capture/Verification.swift capture/VoiceWindow.swift
 $(BUILD)/EventTests $(BUILD)/SentenceStudyTests: capture/Events.swift capture/Trace.swift capture/SentenceStudy.swift
 $(BUILD)/SayTests: adapters/say/SayStream.swift $(ENGINES)
+$(BUILD)/PCMPlayerTests: adapters/elevenlabs/PCMPlayer.swift
 $(BUILD)/VoiceTests: menu/LocalVoice.swift
 $(BUILD)/SkydiveBarTests: menu/SkydiveBar.swift
 $(BUILD)/SkydiveCompanionTests: menu/SkydiveCompanion.swift

@@ -24,12 +24,6 @@ final class PCMPlayer {
         } else {
             engine.connect(node, to: engine.mainMixerNode, format: format)
         }
-        try engine.start()
-        if #available(macOS 27.0, *) {
-            try node.playAudio()
-        } else {
-            node.play()
-        }
     }
 
     func append(pcm: Data) throws {
@@ -49,9 +43,19 @@ final class PCMPlayer {
             }
         }
         buffer.frameLength = AVAudioFrameCount(frames)
+        if queuedBuffers == 0 {
+            if !engine.isRunning { try engine.start() }
+            if !node.isPlaying {
+                if #available(macOS 27.0, *) {
+                    try node.playAudio()
+                } else {
+                    node.play()
+                }
+            }
+            PlaybackSignal.set(true)
+        }
         let completion = pending
         completion.enter()
-        if queuedBuffers == 0 { PlaybackSignal.set(true) }
         queuedBuffers += 1
         node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             DispatchQueue.main.async { [weak self] in

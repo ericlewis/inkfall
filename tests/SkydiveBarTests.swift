@@ -16,31 +16,18 @@ enum SkydiveBarTests {
         precondition(!SkydiveBar.matchesWindow(setup, in: [setup, listening]))
         precondition(!SkydiveBar.matchesWindow(canvas, in: [canvas, panel]))
         for orb in [listening, thinking] {
-            let anchor = SkydiveBar.resolve(in: [orb, setup, canvas], level: 104) { fatalError("orb queried AX") }!
-            precondition(anchor.loading && anchor.isOrb)
-            let button = anchor.buttonFrame(primaryHeight: 982, visible: [visible])!
-            precondition(button == CGRect(x: 792.5, y: 918, width: 28, height: 28))
-            // Cover both measured 83/88 pt pills, every width through the
-            // old 160 pt cutoff, and long labels like "Smooth waveform following".
-            for width in stride(from: CGFloat(60), through: orb.width, by: 0.5) {
-                checkClearance(button, panel: orb, width: width)
+            precondition(!SkydiveBar.matchesWindow(orb, in: [orb, setup]))
+            precondition(SkydiveBar.knownPanel(in: [orb], level: 104) == nil)
+            for moving in [false, true] {
+                for windows in [[orb, setup, canvas], [orb, panel], [panel, orb]] {
+                    let anchor = SkydiveBar.resolve(in: windows, level: 104, moving: moving) {
+                        fatalError("orb queried AX or used a stale field")
+                    }
+                    precondition(anchor == nil)
+                }
             }
-            precondition(SkydiveBar.matchesWindow(orb.offsetBy(dx: 0.5, dy: 0), in: [orb, setup]))
-            precondition(!SkydiveBar.matchesWindow(orb, in: [orb, orb]))
         }
-        for rate in [60, 120] { checkDrag(panel: listening, screen: visible, fps: rate) }
-        let rightEdge = listening.offsetBy(dx: 715, dy: 0)
-        let right = SkydiveBar.knownPanel(in: [rightEdge], level: 104)!
-        let left = right.buttonFrame(primaryHeight: 982, visible: [visible])!
-        precondition(left.maxX < right.bounds.minX)
-        checkClearance(left, panel: rightEdge, width: 160)
-        let top = SkydiveBar.knownPanel(in: [thinking.offsetBy(dx: 0, dy: -10)], level: 104)!
-        let limited = top.buttonFrame(primaryHeight: 982, visible: [visible])!
-        precondition(limited.maxY == visible.maxY)
-        checkClearance(limited, panel: thinking.offsetBy(dx: 0, dy: -10), width: 183)
-        let tight = SkydiveBar.knownPanel(in: [thinking.offsetBy(dx: 0, dy: -28)], level: 104)!
-        precondition(tight.buttonFrame(primaryHeight: 982, visible: [visible]) == nil)
-        precondition(SkydiveBar.resolve(in: [listening, panel], level: 104) { fatalError("ambiguous") } == nil)
+        for rate in [60, 120] { checkDrag(panel: panel, screen: visible, fps: rate) }
         precondition(SkydiveBar.knownPanel(in: [listening, thinking], level: 104) == nil)
         precondition(SkydiveBar.knownPanel(in: [listening.insetBy(dx: 0, dy: 1)], level: 104) == nil)
         precondition(SkydiveBar.knownPanel(in: [], level: 104) == nil)
@@ -60,14 +47,18 @@ enum SkydiveBarTests {
         var tracker = SkydiveBar.Tracker()
         precondition(tracker.shouldHide(nil, at: 0))
         precondition(tracker.poll(at: 0.05, mouseDown: true) == .skip)
-        for layout in [panel, listening, thinking, panel] {
-            let next = SkydiveBar.knownPanel(in: [layout], level: 104)!
-            precondition(!tracker.shouldHide(next, at: 1))
-            precondition(tracker.poll(at: 1.01, mouseDown: true) == .moving)
-            precondition(!tracker.shouldHide(nil, at: 1.02))
-            precondition(tracker.poll(at: 1.03, mouseDown: false) == .moving)
+        // Keep the one-frame retry for a transient miss during movement.
+        // A real switch to the orb must hide the control and forget the old width.
+        precondition(!tracker.shouldHide(fallback, at: 1))
+        precondition(tracker.poll(at: 1.01, mouseDown: true) == .moving)
+        precondition(!tracker.shouldHide(nil, at: 1.02))
+        precondition(tracker.poll(at: 1.03, mouseDown: false) == .moving)
+        precondition(!tracker.shouldHide(fallback, at: 1.04))
+        let sequence = [panel, listening, listening, thinking, panel].enumerated().map { i, host in
+            let bar = SkydiveBar.resolve(in: [host], level: 104) { idle }
+            return tracker.shouldHide(bar, at: 1.05 + Double(i) * 0.05)
         }
-        precondition(tracker.shouldHide(nil, at: 1.04))
+        precondition(sequence == [false, false, true, true, false])
         precondition(SkydiveBar.inputRow(row, buttons: [small], level: 104) == nil)
         let rect = CGRect(x: 882.5, y: 900, width: 36, height: 36)
         for bar in [idle, busy] {
@@ -75,12 +66,12 @@ enum SkydiveBarTests {
         }
         let compact = SkydiveBar.resolve(in: [panel], level: 104) { idle }!
         precondition(compact.position == fallback.position)
-        precondition(compact.position == SkydiveBar.knownPanel(in: [listening], level: 104)?.position)
         checkInput(panel: panel, visible: visible, fallback: fallback)
         checkFieldTracking(panel: panel, screen: visible)
         // The secondary display is left of the primary and 100 points higher.
         let other = visible.offsetBy(dx: -1512, dy: 100)
         let moved = SkydiveBar(bounds: row.offsetBy(dx: -1512, dy: -100), level: 104, loading: false)
+        tracker = SkydiveBar.Tracker()
         _ = tracker.shouldHide(idle, at: 2)
         precondition(tracker.poll(at: 2.05, mouseDown: false) == .skip)
         _ = tracker.shouldHide(moved, at: 2.15)
@@ -199,35 +190,21 @@ enum SkydiveBarTests {
         precondition(sample(offset, width: 240).minX == 265.5)
     }
 
-    private static func checkClearance(_ button: CGRect, panel: CGRect, width: CGFloat) {
-        let pill = CGRect(x: panel.midX - width / 2, y: 982 - panel.minY - 109, width: width, height: 28)
-        let stop = CGRect(x: pill.maxX - 26, y: pill.minY + 2, width: 24, height: 24)
-        precondition(!button.intersects(stop.insetBy(dx: -6, dy: -6)))
-        precondition(button.minY >= pill.maxY + 6)
-    }
-
     private static func checkDrag(panel: CGRect, screen: CGRect, fps: Int) {
         var tracker = SkydiveBar.Tracker()
         let start = SkydiveBar.knownPanel(in: [panel], level: 104)!
         let original = start.buttonFrame(primaryHeight: 982, visible: [screen])!
         _ = tracker.shouldHide(start, at: 0)
-        var last = original
         for frame in 1...fps {
             let time = Double(frame) / Double(fps)
             let held = frame <= fps * 9 / 10
             precondition(tracker.poll(at: time, mouseDown: held) == .moving)
             let dx = CGFloat(frame) * 3, dy = CGFloat(frame) * 2
-            var moved = panel.offsetBy(dx: dx, dy: dy)
-            if frame.isMultiple(of: 2) { moved.size.height = 191 }
+            let moved = panel.offsetBy(dx: dx, dy: dy)
             let bar = SkydiveBar.resolve(in: [moved], level: 104, moving: true) { fatalError("drag queried AX") }!
             precondition(!tracker.shouldHide(bar, at: time))
             let current = bar.buttonFrame(primaryHeight: 982, visible: [screen])!
             precondition(current == original.offsetBy(dx: dx, dy: -dy))
-            for width: CGFloat in [83, 88, 160, 188, 320] {
-                checkClearance(current, panel: moved, width: width)
-                checkClearance(last, panel: moved, width: width)
-            }
-            last = current
         }
         precondition(tracker.poll(at: 1.2, mouseDown: false) == .normal)
     }

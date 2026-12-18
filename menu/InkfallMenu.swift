@@ -68,13 +68,20 @@ struct InkfallMenu: View {
                     .labelsHidden().disabled(!barge)
             }
             Divider().padding(.leading, 36)
+            row("person.wave.2", "Voice barge-in", model.voiceDetail) {
+                Toggle("Voice barge-in", isOn: model.canUseVoiceBargeIn ? $model.voiceBargeIn : .constant(false))
+                    .labelsHidden().disabled(!model.canUseVoiceBargeIn)
+                    .accessibilityHint("Uses Skydive’s orb while audio plays. New requests still interrupt.")
+                    .help("Experimental. Uses Skydive’s speaking indicator for this launch. Inkfall never opens the microphone.")
+            }
+            Divider().padding(.leading, 36)
             row("link", "Auto-connect", "Connect when Skydive opens") {
                 Toggle("Auto-connect", isOn: $model.autoConnect)
                     .labelsHidden()
                     .help("Also connect if one Skydive instance is already open.")
             }
             Divider().padding(.leading, 36)
-            row("waveform.circle", "Show beside Skydive", "Follow the input bar and orb") {
+            row("waveform.circle", "Show beside Skydive", "Follow the input bar") {
                 Toggle("Show beside Skydive", isOn: $companion.enabled)
                     .labelsHidden()
                     .help("Click the waveform to open Inkfall controls.")

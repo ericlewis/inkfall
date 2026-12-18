@@ -7,9 +7,7 @@ struct SkydiveBar {
     private(set) var bounds: CGRect
     let level: Int
     private(set) var loading: Bool
-    var isOrb = false
-    // Track the host instead of the row. Expanding the field or changing
-    // between a pill and an input must not count as dragging Skydive.
+    // Track the host so expanding the field doesn't count as a drag.
     private(set) var windowOrigin: CGPoint?
     private(set) var windowNumber: Int?
     var position: CGPoint { windowOrigin ?? CGPoint(x: bounds.midX, y: bounds.midY) }
@@ -41,7 +39,7 @@ struct SkydiveBar {
                   (window[kCGWindowAlpha] as? Double ?? 0) > 0,
                   let dict = window[kCGWindowBounds] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: dict) else { return nil }
-            if frame.size == inputSize || isStatusPanel(frame) {
+            if frame.size == inputSize {
                 inputWindow = window[kCGWindowNumber] as? Int
             }
             return frame
@@ -71,15 +69,15 @@ struct SkydiveBar {
 
     // WindowServer rounds positions to points while AX can return half-points.
     static func matchesWindow(_ frame: CGRect, in panels: [CGRect]) -> Bool {
-        guard frame.height <= 140 || isStatusPanel(frame) else { return false }
+        guard frame.height <= 140 else { return false }
         return panels.filter {
             abs($0.minX - frame.minX) <= 1 && abs($0.minY - frame.minY) <= 1 &&
             abs($0.width - frame.width) <= 1 && abs($0.height - frame.height) <= 1
         }.count == 1
     }
 
-    // Both orb layouts share the same top inset. The taller panel adds a
-    // second row underneath, and the task label can be as wide as the panel.
+    // Listening and thinking have no input field. Ignore any stale AX row
+    // while Skydive switches between the orb and the field.
     private static func isStatusPanel(_ panel: CGRect) -> Bool {
         panel.width == 509 && (panel.height == 157 || panel.height == 191)
     }
@@ -88,10 +86,10 @@ struct SkydiveBar {
 
     static func resolve(in panels: [CGRect], level: Int, moving: Bool = false,
                         accessible: () -> SkydiveBar?) -> SkydiveBar? {
+        guard !panels.contains(where: isStatusPanel) else { return nil }
         let known = knownPanel(in: panels, level: level)
-        // The orb needs no AX calls. While dragging, the window position is
-        // fresher than the AX hierarchy, which can lag by several frames.
-        if panels.contains(where: isStatusPanel) || (moving && known != nil) { return known }
+        // While dragging, the window position is fresher than the AX hierarchy.
+        if moving, let known { return known }
         guard panels.contains(where: { $0.height <= 140 }) else { return nil }
         guard var measured = accessible() else { return known }
         measured.windowOrigin = known?.windowOrigin
@@ -122,8 +120,8 @@ struct SkydiveBar {
         mutating func fit(_ bar: SkydiveBar, at time: TimeInterval, moving: Bool,
                           primaryHeight: CGFloat, visible: [CGRect],
                           windowAt: (CGPoint) -> Int) -> SkydiveBar {
-            guard !bar.isOrb, let number = bar.windowNumber, let origin = bar.windowOrigin else { return bar }
-            let prior = previous.flatMap { !$0.isOrb && $0.windowNumber == number ? $0 : nil }
+            guard let number = bar.windowNumber, let origin = bar.windowOrigin else { return bar }
+            let prior = previous.flatMap { $0.windowNumber == number ? $0 : nil }
             // Use the same coordinate source on survey and movement frames.
             // AX and WindowServer can differ by half a point at rest.
             let center = CGPoint(x: origin.x + inputSize.width / 2, y: primaryHeight - bar.bounds.midY)
@@ -167,7 +165,7 @@ struct SkydiveBar {
             if let previous, previous.position != bar.position || previous.bounds.width != bar.bounds.width {
                 fastUntil = time + 0.15
             }
-            nextIdle = time + (bar.isOrb || bar.windowNumber == nil ? 0.12 : 1.0 / 30)
+            nextIdle = time + (bar.windowNumber == nil ? 0.12 : 1.0 / 30)
             return false
         }
     }
@@ -199,15 +197,9 @@ struct SkydiveBar {
         return SkydiveBar(bounds: row, level: level, loading: visible.contains { $0.maxX <= edge.minX })
     }
 
-    // The measured 68 pt orb group is centered on the window, independent
-    // of the variable-width label and its trailing stop button.
     static func knownPanel(in panels: [CGRect], level: Int) -> SkydiveBar? {
-        let matches = panels.filter { $0.size == inputSize || isStatusPanel($0) }
+        let matches = panels.filter { $0.size == inputSize }
         guard matches.count == 1, let frame = matches.first else { return nil }
-        if isStatusPanel(frame) {
-            let orb = CGRect(x: frame.midX - 34, y: frame.minY + 26, width: 68, height: 68)
-            return SkydiveBar(bounds: orb, level: level, loading: true, isOrb: true, windowOrigin: frame.origin)
-        }
         // During motion, AX timeouts or missing permissions, reserve enough
         // room for the entire expanded field, including its trailing controls.
         let bar = CGRect(x: frame.midX - expandedWidth / 2, y: frame.midY - 18,
@@ -219,12 +211,9 @@ struct SkydiveBar {
         let y = primaryHeight - bounds.midY
         guard let screen = visible.first(where: { $0.contains(CGPoint(x: bounds.midX, y: y)) })
         else { return nil }
-        let diameter = isOrb ? 28 : min(36, bounds.height)
-        let gap: CGFloat = isOrb ? 2 : 6
-        // Allow the button's center to slide down to the orb's centerline
-        // under the menu bar. This still clears the entire pill by 7 pt.
-        let bottom = isOrb ? min(y + 2, screen.maxY - diameter) : y - diameter / 2
-        if isOrb && bottom + diameter / 2 < y { return nil }
+        let diameter = min(36, bounds.height)
+        let gap: CGFloat = 6
+        let bottom = y - diameter / 2
         for x in [bounds.maxX + gap, bounds.minX - diameter - gap] {
             let candidate = CGRect(x: x, y: bottom, width: diameter, height: diameter)
             if screen.contains(candidate) { return candidate }

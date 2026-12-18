@@ -47,6 +47,11 @@ private func branch(_ pc: Int, _ word: UInt32, link: Bool = false) -> Int? {
     return pc + 4 * signed(word, 26)
 }
 
+struct MeterSites: Equatable {
+    let update: UInt64
+    let store: UInt64
+}
+
 struct DiscoveryImage {
     let base: Int
     let uuid: String
@@ -152,6 +157,54 @@ struct DiscoveryImage {
             if let target = branch(pc, try word(pc), link: true) { result.append((pc, target)) }
         }
         return result
+    }
+
+    // A separate, optional capability. A compiler change here must never
+    // prevent the verified WebRTC receive path from handling new requests.
+    func meterSites() throws -> MeterSites {
+        let draw = try method("_TtC7Skydive16BlossomMetalView drawInMTKView:")
+        for marker in ["MicrophoneMeter", "SpeechEnvelope", "speechLevel", "speakingThreshold",
+                       "idleThreshold", "speaking"] {
+            guard data.range(of: Data("\0\(marker)\0".utf8)) != nil else {
+                throw DiscoveryError("missing orb metadata")
+            }
+        }
+        var matches = [MeterSites]()
+        for (_, callee) in try calls(draw) {
+            guard let end = ends[callee], end - callee <= 16_384 else { continue }
+            let ops = try stride(from: callee, to: end, by: 4).map(word)
+            func find(_ sequence: [UInt32]) -> Int? {
+                let hits = ops.indices.filter { ops[$0...].starts(with: sequence) }
+                return hits.count == 1 ? hits[0] : nil
+            }
+            // Read the previous bit, choose 8 or 4 percent, then compare
+            // d13 with d12. Only the resulting Boolean in w8 may be sampled.
+            guard let load = find([0x38766b19]), ops[..<load].contains(0xd63f0320),
+                  let threshold = find([0x7100033f, 0x52800108, 0x52800089, 0x9a881134,
+                                        0x9e620280, 0xd2e80b28, 0x9e670101, 0x1e61180d,
+                                        0x1e6c21a0, 0x1a9f87e1]),
+                  let store = find([0x1e6c21a0, 0x1a9f87e8, 0x38366b08]),
+                  load < threshold, threshold + 10 < store else { continue }
+
+            // Both tests enter the material update. The steady redraw path
+            // must skip it and jump directly back to the same FCMP/CSET.
+            let updates = ((threshold + 10)..<store).filter { i in
+                guard i >= 7, ops[i - 7] == 0x360000e0, ops[i - 4] == 0x37000088,
+                      ops[i - 3] == 0x39402328, ops[i - 2] == 0x7100051f,
+                      ops[i - 1] & 0xff00001f == 0x54000001,
+                      ops[i...].starts(with: [0xad459a70, 0xad449e71, 0xad001e86, 0xad014690])
+                else { return false }
+                let bypass = i - 1 + signed(ops[i - 1] >> 5, 19)
+                guard bypass > store + 2, bypass + 5 < ops.count,
+                      ops[bypass...].starts(with: [0x4eae1dc0, 0x4eab1d61, 0xad459a70, 0xad449e71, 0xf9404676])
+                else { return false }
+                return branch((bypass + 5) * 4, ops[bypass + 5]) == store * 4
+            }
+            guard updates.count == 1, let update = updates.first else { continue }
+            matches.append(MeterSites(update: UInt64(callee - base + update * 4),
+                                      store: UInt64(callee - base + (store + 2) * 4)))
+        }
+        return try unique(matches, "orb update and speaking store")
     }
 
     // x0 must carry the original buffer on every supported path to the call.

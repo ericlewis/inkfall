@@ -60,9 +60,10 @@ models in the signed app.
 | Drop-in discovery and selection | [Catalog](shared/AdapterCatalog.swift) and [engine options](shared/SpeechEngine.swift) | [Manifest validation](tests/AdapterTests.swift) and [menu refresh](tests/MenuTests.swift) |
 | Signature checks and automatic discovery | [Verification](capture/Verification.swift) and [discovery](capture/Discovery.swift) | [Identity and discovery](tests/DiscoveryTests.swift) |
 | Capture and validated events | [Debugger](capture/Debugger.swift) and [validator](capture/Events.swift) | [Debugger fixtures](tests/DebuggerTests.swift) and [events](tests/EventTests.swift) |
+| Voice barge-in | [Orb meter](capture/OrbMeter.swift), [timing](capture/VoiceWindow.swift) and [service](cmd/inkfall/Session.swift) | [Offline replay](experiments/voice-meter/README.md), [service tests](tests/LauncherTests.swift) and `make test-debugger` |
 | Early sentence measurements | [Sentence study](capture/SentenceStudy.swift) | [Timing and privacy tests](tests/SentenceStudyTests.swift) |
 | Stall recovery | [Watchdog](watchdog/StallWatch.swift) | [Recovery](tests/WatchdogTests.swift) |
-| Playback or cancellation | [macOS](adapters/say/SayStream.swift) and [ElevenLabs](adapters/elevenlabs/ElevenLabsStream.swift) | [Interruptions](tests/SayTests.swift) and [streaming](tests/ElevenLabsTests.swift) |
+| Playback or cancellation | [macOS](adapters/say/SayStream.swift) and [ElevenLabs](adapters/elevenlabs/ElevenLabsStream.swift) | [Interruptions](tests/SayTests.swift), [streaming](tests/ElevenLabsTests.swift) and [audio lifecycle](tests/PCMPlayerTests.swift) |
 | ElevenLabs voice search | [Picker](menu/ElevenLabsPicker.swift) and [voice list](menu/ElevenLabsVoices.swift) | [Offline responses](tests/ElevenLabsVoicesTests.swift) |
 | ElevenLabs sample playback | [Preview controller](menu/ElevenLabsPreview.swift) | [Playback and cancellation](tests/ElevenLabsPreviewTests.swift) |
 | ElevenLabs credentials | [Keychain storage](menu/ElevenLabsKeychain.swift) | [In-memory Keychain tests](tests/ElevenLabsKeychainTests.swift) |

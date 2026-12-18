@@ -35,7 +35,10 @@ private func sites(for file: URL, plan: CapturePlan?) throws -> CaptureSites {
     } else {
         getter = ImageSite(path: file, uuid: uuid, offset: symbol("mockReceive") - base)
     }
-    return CaptureSites(getter: getter, caller: ImageSite(path: file, uuid: uuid, offset: pc + 4 - base))
+    let meter = MeterSites(update: symbol("_fixtureMaterialUpdate") - base,
+                           store: symbol("_fixtureSpeakingStore") - base)
+    return CaptureSites(getter: getter, caller: ImageSite(path: file, uuid: uuid, offset: pc + 4 - base),
+                        meter: meter)
 }
 
 private func packets(_ mode: String) -> [Data] {
@@ -44,6 +47,9 @@ private func packets(_ mode: String) -> [Data] {
     }
     func batch(_ entry: String) -> Data { Data(#"{"type":"computer.commands","updates":[\#(entry)]}"#.utf8) }
     let wrong = batch(ready("skip", "wrong caller"))
+    if mode.hasPrefix("voice") {
+        return [batch(ready("first", "Before")), wrong, batch(ready("last", "After"))]
+    }
     if mode == "study" {
         let request = #"{"type":"memory.update","update":{"upsert_tasks":[{"id":"private-id","source":"typed","request":"private prompt"}]}}"#
         return [Data(request.utf8), wrong, Data(request.utf8),
@@ -150,7 +156,10 @@ enum DebuggerTests {
             "/Applications/ChatGPT.app/Contents/Resources/Skydive.app/Contents/MacOS/Skydive").resolvingSymlinksInPath()) : nil
         let fixture = Bundle.main.executableURL!.deletingLastPathComponent()
             .appendingPathComponent("Fixture").resolvingSymlinksInPath()
-        let locations = try sites(for: fixture, plan: plan)
+        var locations = try sites(for: fixture, plan: plan)
+        if mode == "voice-missing" {
+            locations = CaptureSites(getter: locations.getter, caller: locations.caller)
+        }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -176,14 +185,36 @@ enum DebuggerTests {
         let watchdog = try Watchdog(target: child.processIdentifier)
         defer { watchdog.stop() }
         let io = TestIO(mode)
+        let voice = mode.hasPrefix("voice")
+        let playback = Pipe()
+        if voice && mode != "voice-idle" {
+            try playback.fileHandleForWriting.write(contentsOf: Data([42,0,0,0,0,0,0,0]))
+            if mode == "voice-finished" {
+                // The whole utterance played between two normal debugger stops.
+                try playback.fileHandleForWriting.write(contentsOf: Data(count: 8))
+            }
+            if mode == "voice-backlog" {
+                try playback.fileHandleForWriting.write(contentsOf: Data(count: 512))
+            }
+        }
+        defer { try? playback.fileHandleForWriting.close() }
         let pipeline = Pipeline(options: CaptureOptions(trace: mode == "sinks" || mode == "invalid",
-                                                        study: mode == "study"),
+                                                        study: mode == "study",
+                                                        voiceControl: voice ? playback.fileHandleForReading.fileDescriptor : nil),
                                 limit: mode == "overflow" ? 1 : 64,
                                 stdout: io.receive, stderr: io.log)
         if ["parser", "invalid", "overflow"].contains(mode) {
             pipeline.beforeDecode = { precondition(io.released.wait(timeout: .now() + 6) == .success) }
         }
         var session = DebugSession(pipeline: pipeline)
+        if mode == "voice-revoked" {
+            var revoked = false
+            session.duringStop = {
+                guard !revoked else { return }
+                revoked = true
+                try! playback.fileHandleForWriting.write(contentsOf: Data(count: 8))
+            }
+        }
         var stallDetected = false
         let interrupted = DispatchSemaphore(value: 0)
         signal(SIGUSR1, { _ in })
@@ -208,7 +239,7 @@ enum DebuggerTests {
             DispatchQueue.global().async(group: control) {
                 guard io.start.wait(timeout: .now() + 8) == .success else { return }
                 if mode == "idle" { sleep(6) }
-                try! writer.write(contentsOf: Data("send\n".utf8))
+                try! writer.write(contentsOf: Data(((voice ? mode : "send") + "\n").utf8))
                 let done = try? line(reader, timeout: mode == "stall" ? 10000 : 5000)
                 precondition(done == "DONE\n", "child blocked during callbacks")
                 if mode == "sinks" {
@@ -248,6 +279,25 @@ enum DebuggerTests {
             precondition(metric["matches"] as? Bool == true && (metric["lead_ms"] as? Double ?? 0) > 0)
             let output = logs + String(decoding: io.replies.joined(), as: UTF8.self)
             precondition(!output.contains("Hello") && !output.contains("private") && !output.contains("wrong caller"))
+        } else if voice {
+            let events = try io.replies.map { try JSONSerialization.jsonObject(with: $0) as! [String:Any] }
+            precondition(events.compactMap { $0["text"] as? String } == ["Before", "After"])
+            let kinds = events.compactMap { $0["type"] as? String }
+            if mode == "voice" {
+                precondition(kinds == ["assistant_response", "voice_stop", "assistant_response"])
+                precondition(events[1]["playback"] as? Int == 42 && logs.contains("count=9 "))
+            } else {
+                precondition(kinds == ["assistant_response", "assistant_response"])
+                let unavailable = ["voice-missing", "voice-invalid", "voice-flood", "voice-backlog"]
+                precondition(logs.contains("voice unavailable") == unavailable.contains(mode))
+                if mode == "voice-revoked" { precondition(logs.contains("count=4 ")) }
+                if mode == "voice-echo" { precondition(logs.contains("voice ambiguous")) }
+                if ["voice-idle", "voice-finished", "voice-backlog"].contains(mode) {
+                    guard logs.contains("count=3 ") else {
+                        throw CaptureError("Disabled meter caused extra stops. " + logs)
+                    }
+                }
+            }
         } else if mode != "overflow" {
             let events = try io.replies.map { try JSONSerialization.jsonObject(with: $0) as! [String:String] }
             if mode == "livekit" {

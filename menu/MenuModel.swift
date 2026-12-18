@@ -31,8 +31,21 @@ final class MenuModel: ObservableObject {
     @Published var bargeIn: Bool {
         didSet {
             UserDefaults.standard.set(bargeIn, forKey: "bargeIn")
-            configure()
+            if !bargeIn && voiceBargeIn { voiceBargeIn = false }
+            else { configure() }
         }
+    }
+    // Experimental and intentionally scoped to this launch.
+    @Published var voiceBargeIn = false { didSet { configure() } }
+    @Published private(set) var voiceAvailable = true
+    var canUseVoiceBargeIn: Bool {
+        bargeIn && voiceAvailable && (usingFallback || selection.engine.directory == nil)
+    }
+    var voiceDetail: String {
+        if !bargeIn { return "Turn on Barge-in first" }
+        if !voiceAvailable { return "Unavailable · Request stops only" }
+        if !canUseVoiceBargeIn { return "Requires a built-in voice" }
+        return "Stop when Skydive hears you"
     }
     @Published var localVoice: String {
         didSet {
@@ -232,6 +245,7 @@ final class MenuModel: ObservableObject {
     }
 
     private func startService(pid: Int32) {
+        voiceAvailable = true
         phase = .connecting
         session = MenuService(pid: pid) { [weak self] state in
             self?.receive(state)
@@ -267,6 +281,9 @@ final class MenuModel: ObservableObject {
         }
         guard phase != .disconnecting else { return }
         switch state {
+        case "voice_unavailable":
+            voiceAvailable = false
+            if voiceBargeIn { voiceBargeIn = false }
         case "speaking": speaking = true
         case "quiet": speaking = false
         case "listening": phase = .listening
@@ -399,12 +416,16 @@ final class MenuModel: ObservableObject {
 
     private func configure() {
         guard let session, phase != .disconnecting else { return }
+        var message: [String: Any] = ["type": "configure", "barge_in": bargeIn]
+        if voiceBargeIn && canUseVoiceBargeIn { message["voice_barge_in"] = true }
         if usingFallback, let fallbackVoice {
-            session.send(["type": "configure", "barge_in": bargeIn, "tts": "say", "voice": fallbackVoice])
+            message["tts"] = "say"
+            message["voice"] = fallbackVoice
+            session.send(message)
             return
         }
-        var message: [String: Any] = ["type": "configure", "barge_in": bargeIn,
-                                      "tts": selection.engine.id, "voice": selection.voice]
+        message["tts"] = selection.engine.id
+        message["voice"] = selection.voice
         message["model"] = selection.model
         message["revision"] = selection.engine.revision
         message["speed"] = selection.speed

@@ -145,6 +145,7 @@ final class EventGate {
     private let deadline: TimeInterval
     private var remaining = 256
     private var confirmed = false
+    var verified: Bool { lock.withLock { confirmed } }
 
     init(start: TimeInterval = ProcessInfo.processInfo.systemUptime) { deadline = start + 120 }
 
@@ -220,6 +221,7 @@ final class EventProcessor {
     static let traceLimit = 512
     var traceTruncated: Bool { diagnostics.truncated }
     private let gate = EventGate()
+    var verified: Bool { gate.verified }
     private let diagnostics: EventTrace
     private let study: SentenceStudy?
     private let early: Bool

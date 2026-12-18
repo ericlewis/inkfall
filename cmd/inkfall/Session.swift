@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 // A menu session owns one capture process. Settings travel on stdin and
 // acknowledgments on stdout. Only the selected renderer receives reply text.
@@ -8,6 +9,7 @@ private struct Control: Decodable {
     var voice: String?
     var api_key: String?
     var barge_in: Bool?
+    var voice_barge_in: Bool?
     var fallback_voice: String?
 
     var model: String?
@@ -67,6 +69,10 @@ final class Session {
     private var muted = false
     private var listening = false
     private var speaking = false
+    private var voiceBargeIn = false
+    private var voiceControl: FileHandle?
+    private var playbackToken: UInt64 = 0
+    private let activity = Logger(subsystem: "com.ericlewis.inkfall", category: "barge-in")
     private var capture: Child?
     private var speaker: Child?
     private var input: FileHandle?
@@ -105,13 +111,33 @@ final class Session {
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         if options.service {
+            // Only the menu service can arm a voice stop. No tokens are
+            // issued to the public pipe, player processes or drop-ins.
+            let control = Pipe()
+            let fd = control.fileHandleForWriting.fileDescriptor
+            if fcntl(fd, F_SETFL, O_NONBLOCK) == 0 {
+                voiceControl = control.fileHandleForWriting
+                process.arguments?.append("--voice-control")
+                process.standardInput = control
+            } else {
+                sendStatus("voice_unavailable")
+            }
             let diagnostics = Pipe()
             process.standardError = diagnostics
             readLines(diagnostics.fileHandleForReading, limit: 65536) { data in
                 if !self.listening, data.starts(with: "listening to Skydive PID ".utf8) {
                     self.listening = true
                     self.status()
-                    if self.speaking { self.sendStatus("speaking") }
+                    if self.speaking {
+                        self.monitorPlayback(true)
+                        self.sendStatus("speaking")
+                    }
+                } else if data.elementsEqual("inkfall: voice unavailable".utf8) {
+                    self.loseVoiceControl()
+                } else if self.playbackToken != 0 {
+                    if data.elementsEqual("inkfall: voice baseline".utf8) { self.activity.debug("Orb baseline low") }
+                    if data.elementsEqual("inkfall: voice candidate".utf8) { self.activity.debug("Orb flag rose") }
+                    if data.elementsEqual("inkfall: voice ambiguous".utf8) { self.activity.debug("Ambiguous orb, request stops only") }
                 }
             }
             readLines(pipe.fileHandleForReading, limit: 2 << 20) { try self.forward($0) }
@@ -187,12 +213,16 @@ final class Session {
         reportFallback = true
     }
 
+    private func muteCurrentReply() {
+        muted = true
+        stopSpeaker()
+        status()
+    }
+
     private func control(_ data: Data) throws {
         let c = try JSONDecoder().decode(Control.self, from: data)
         if c.type == "stop_speaking", capture != nil {
-            muted = true
-            stopSpeaker()
-            status()
+            muteCurrentReply()
             return
         }
         guard let selection = c.selection, let barge = c.barge_in else {
@@ -205,9 +235,11 @@ final class Session {
             return local
         }
         bargeIn = barge
+        let wasEnabled = voiceBargeIn
+        voiceBargeIn = barge && c.voice_barge_in == true && selection.engine.directory == nil
         let mode = c.mode ?? "complete"
-        // Toggling barge-in only gates future request events. Don't restart
-        // either process or discard the queue when that setting changes.
+        // Toggling either interruption mode leaves both processes and the
+        // current queue in place.
         if options.selection != selection || options.mode != mode || key != (c.api_key ?? "") {
             stopSpeaker()
             reportFallback = false
@@ -217,14 +249,31 @@ final class Session {
             if !muted { try startMenuSpeaker() }
         }
         if capture == nil { try startCapture(Pipe()) }
+        if wasEnabled != voiceBargeIn { monitorPlayback(speaking) }
         status()
     }
 
-    private struct Event: Decodable { let type: String }
+    private struct Event: Decodable {
+        let type: String
+        let playback: UInt64?
+        let time: UInt64?
+    }
 
     private func forward(_ line: Data) throws {
         let event = try JSONDecoder().decode(Event.self, from: line)
+        if event.type == "voice_stop" {
+            let now = DispatchTime.now().uptimeNanoseconds
+            guard voiceBargeIn, bargeIn, listening, speaking, !muted,
+                  playbackToken != 0, event.playback == playbackToken,
+                  let time = event.time, time >= playbackToken, now >= time,
+                  now - time < 500_000_000 else { return }
+            activity.debug("Voice stop accepted")
+            muteCurrentReply()
+            return
+        }
         if event.type == "request_started" {
+            if voiceBargeIn { activity.debug("Skydive request received") }
+            monitorPlayback(false)
             if muted {
                 try startMenuSpeaker()
                 muted = false
@@ -276,11 +325,36 @@ final class Session {
         }
     }
 
+    private func loseVoiceControl() {
+        guard let channel = voiceControl else { return }
+        voiceControl = nil
+        playbackToken = 0
+        try? channel.close()
+        sendStatus("voice_unavailable")
+    }
+
+    // Every new playback gets its own monotonic token. Invalidate it on
+    // this queue before any subsequent request or renderer can take over.
+    private func monitorPlayback(_ active: Bool) {
+        guard let control = voiceControl else { return }
+        let arm = active && voiceBargeIn && listening && !muted && !stopping
+        guard arm != (playbackToken != 0) else { return }
+        playbackToken = arm ? DispatchTime.now().uptimeNanoseconds : 0
+        var value = playbackToken
+        guard write(control.fileDescriptor, &value, 8) == 8 else {
+            loseVoiceControl()
+            return
+        }
+        if arm { activity.debug("Voice playback armed") }
+        else { activity.debug("Voice playback disarmed") }
+    }
+
     private func playback(_ active: Bool) {
         // The player can start and finish before capture's separate diagnostic
         // pipe announces readiness. Keep only its latest state until then.
         guard !stopping, speaking != active else { return }
         speaking = active
+        monitorPlayback(active)
         if listening { sendStatus(active ? "speaking" : "quiet") }
     }
 

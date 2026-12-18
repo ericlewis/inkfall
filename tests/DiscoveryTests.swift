@@ -88,6 +88,73 @@ private struct Fixture {
         f.function(offset + 64, [0x90000010, 0xf9400a10, 0xd61f0200])
         return f
     }
+
+    static func meter(_ offset: Int = 256) -> Self {
+        var f = Fixture(base: 0x100000000, start: offset,
+                        method: "_TtC7Skydive16BlossomMetalView drawInMTKView:")
+        let markers = Data("\0MicrophoneMeter\0SpeechEnvelope\0speechLevel\0speakingThreshold\0idleThreshold\0speaking\0".utf8)
+        f.data.replaceSubrange(4096 - markers.count ..< 4096, with: markers)
+        f.function(offset, [0x94000008, 0xd65f03c0])
+        f.function(offset + 32, [
+            0xd63f0320, 0x38766b19, 0x7100033f, 0x52800108, 0x52800089, 0x9a881134,
+            0x9e620280, 0xd2e80b28, 0x9e670101, 0x1e61180d, 0x1e6c21a0, 0x1a9f87e1,
+            0x360000e0, 0xf9403a68, 0x38686b08, 0x37000088, 0x39402328, 0x7100051f,
+            0x54000101, 0xad459a70, 0xad449e71, 0xad001e86, 0xad014690,
+            0x1e6c21a0, 0x1a9f87e8, 0x38366b08, 0x4eae1dc0, 0x4eab1d61, 0xad459a70,
+            0xad449e71, 0xf9404676, 0x17fffff8,
+        ])
+        return f
+    }
+}
+
+private func checkMeter() throws {
+    for offset in [256, 804] {
+        let m = try Fixture.meter(offset).image().meterSites()
+        precondition(m == MeterSites(update: UInt64(offset + 32 + 19 * 4), store: UInt64(offset + 32 + 25 * 4)))
+    }
+    for index in [0, 1, 4, 11, 12, 15, 18, 19, 23, 24, 25, 30, 31] {
+        var f = Fixture.meter()
+        f.put(288 + index * 4, [0xd503201f])
+        rejects { _ = try f.image().meterSites() }
+    }
+    var ambiguous = Fixture.meter()
+    ambiguous.function(256, [0x94000008, 0x94000007])
+    rejects { _ = try ambiguous.image().meterSites() }
+    let plain = try Fixture.app().image()
+    rejects { _ = try plain.meterSites() }
+    _ = try plain.receiveReturn()
+
+    var w = VoiceWindow()
+    func feed(_ high: Bool, _ ms: Int) -> UInt64? { w.sample(high, at: UInt64(ms) * 1_000_000) }
+    precondition(!w.active && feed(true, 0) == nil)
+    w.select(1)
+    precondition(feed(true, 1) == nil && !w.active) // already high
+    // Real false trigger on the second ElevenLabs line. It rose 68 ms
+    // after a low reading and was still high 198 ms later.
+    w.select(2)
+    precondition(feed(false, 124) == nil && feed(true, 192) == nil)
+    precondition(feed(true, 390) == nil && !w.active && w.observation == nil)
+    precondition(feed(false, 490) == nil && feed(false, 950) == nil && feed(true, 1100) == nil)
+    w.select(3)
+    precondition(feed(false, 1200) == nil && feed(false, 1649) == nil)
+    precondition(feed(true, 1650) == nil && w.observation == .ambiguous)
+    w.select(4)
+    precondition(feed(false, 1700) == nil && feed(false, 2150) == nil && w.observation == .baseline)
+    precondition(feed(true, 2300) == nil && feed(true, 2389) == nil)
+    precondition(feed(false, 2390) == nil && feed(false, 2840) == nil)
+    precondition(feed(true, 2900) == nil && feed(true, 3700) == nil && !w.active) // stale
+    w.select(5)
+    precondition(feed(false, 3800) == nil && feed(false, 4350) == nil && feed(true, 4400) == nil)
+    w.select(6)
+    precondition(feed(true, 4510) == nil && !w.active) // old onset cannot carry over
+    w.select(7)
+    precondition(feed(false, 4550) == nil && feed(false, 5000) == nil)
+    precondition(feed(true, 5020) == nil && feed(true, 5110) == 7 && !w.active)
+    precondition(feed(true, 5200) == nil)
+    w.select(8)
+    precondition(feed(false, 5210) == nil && feed(false, 5660) == nil && feed(true, 5700) == nil)
+    w.select(0)
+    precondition(feed(true, 5800) == nil)
 }
 
 private func checkImages() throws {
@@ -245,6 +312,7 @@ private func checkVerification() throws {
 struct DiscoveryTests {
     static func main() throws {
         try checkImages()
+        try checkMeter()
         try checkVerification()
         // Optional parity check on an installed bundle, still entirely offline.
         if CommandLine.arguments.count == 2 {

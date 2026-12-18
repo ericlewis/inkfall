@@ -180,6 +180,7 @@ struct CapturePlan {
     let frameworkUUID: String
     let getterOffset: UInt64
     let callerOffset: UInt64
+    let meter: MeterSites?
 
     static func discover(executable: URL) throws -> CapturePlan {
         let images = try SkydiveImages(executable: executable)
@@ -190,9 +191,11 @@ struct CapturePlan {
         let kit = try DiscoveryImage(images.framework)
         let getter = try kit.getterDispatch()
         let caller = try app.receiveReturn()
+        let meter = try? app.meterSites()
         try images.checkUnchanged("during discovery")
         return CapturePlan(images: images, info: info, appUUID: app.uuid, frameworkUUID: kit.uuid,
-                           getterOffset: UInt64(getter - kit.base), callerOffset: UInt64(caller - app.base))
+                           getterOffset: UInt64(getter - kit.base), callerOffset: UInt64(caller - app.base),
+                           meter: meter)
     }
 
     func verifyRunning(pid: Int32) throws {
@@ -211,6 +214,7 @@ struct CapturePlan {
             "app_uuid": appUUID, "framework_uuid": frameworkUUID,
             "getter_offset": "0x" + String(getterOffset, radix: 16),
             "caller_offset": "0x" + String(callerOffset, radix: 16),
+            "voice_meter_verified": meter != nil,
             "signatures_verified": true, "hooks_verified": true, "runtime_events": "unchecked",
         ]
         try images.checkUnchanged("during hashing")

@@ -1,5 +1,8 @@
 import Foundation
 
+@_silgen_name("fixtureMaterialUpdate") private func updateMeter()
+@_silgen_name("fixtureDisplay") private func drawMeter(_ flag: UInt32)
+
 // The arguments at the first instruction match the four machine words
 // LiveKit passes to its final NSData call on arm64.
 @inline(never)
@@ -49,6 +52,28 @@ enum Fixture {
                     }
                 }
                 guard length == packet.count else { exit(3) }
+                if action.hasPrefix("voice") {
+                    if index == 0 {
+                        // An invalid bit would disable the meter if read after revocation.
+                        drawMeter(action == "voice-revoked" ? 2 : 0)
+                        if action == "voice-flood" {
+                            for _ in 0..<40 { updateMeter(); drawMeter(0) }
+                        }
+                        if action == "voice" {
+                            usleep(470_000)
+                            updateMeter()
+                            drawMeter(0)
+                        } else if action == "voice-echo" {
+                            usleep(68_000)
+                        }
+                        updateMeter()
+                        drawMeter(action == "voice-invalid" ? 2 : 1)
+                        for _ in 0..<120 { drawMeter(1) }
+                        usleep(120_000)
+                    } else if index == 1 {
+                        drawMeter(1)
+                    }
+                }
             }
             print("DONE")
             fflush(stdout)

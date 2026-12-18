@@ -22,6 +22,7 @@ struct InkfallMenu { let model: MenuModel; let companion: SkydiveCompanion }
 enum WaveformState: Equatable { case idle, speaking, waiting, muted }
 struct SkydiveBar {
     static var loadingNow = false
+    static var hasInput = true
     static var onScreen = true
     static var origin = CGPoint(x: 120, y: 25)
     static var width: CGFloat = 240
@@ -35,7 +36,7 @@ struct SkydiveBar {
             started.signal()
             precondition(hold.wait(timeout: .now() + 2) == .success)
         }
-        return Self(loading: loadingNow, moving: moving)
+        return hasInput ? Self(loading: loadingNow, moving: moving) : nil
     }
     let bounds = CGRect(x: origin.x, y: origin.y, width: width, height: 36)
     func buttonFrame(primaryHeight: CGFloat, visible: [CGRect]) -> CGRect? { Self.onScreen ? bounds : nil }
@@ -130,6 +131,23 @@ enum SkydiveCompanionTests {
             precondition(model.muted == (state == "muted"))
             precondition(model.speaking == (state == "speaking"))
             precondition((model.preview.activeID != nil) == (state == "preview"))
+            if state == "speaking" {
+                // Collapsing to the orb dismisses the controls only. When
+                // the field comes back the button still reflects playback.
+                SkydiveBar.hasInput = false
+                button.refresh()
+                for _ in 0..<200 where button.isVisible {
+                    try? await Task.sleep(for: .milliseconds(2))
+                }
+                precondition(!button.isVisible && NSPopover.visible == nil)
+                precondition(model.speaking && !model.muted)
+                SkydiveBar.hasInput = true
+                let next = button.updates + 1
+                button.refresh()
+                await untilPresented(button, count: next)
+                precondition(button.isVisible && button.displayed == .speaking)
+                precondition(NSPopover.visible == nil)
+            }
             if state == "idle" {
                 // Simulate a slow WindowServer read. Refreshes must coalesce,
                 // not enqueue an obsolete window position for every frame.

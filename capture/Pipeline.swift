@@ -7,6 +7,7 @@ struct CaptureOptions {
     var study = false
     var early = false
     var marker: String?
+    var voiceControl: Int32?
 }
 
 // Three independent queues keep JSON work and both pipes off LLDB's thread.
@@ -46,6 +47,7 @@ final class Pipeline {
     private let stderr: (Data) throws -> Void
     private var dropped = 0
     private var processor: EventProcessor!
+    let voiceControl: Int32?
     #if CAPTURE_TESTS
     var beforeDecode: (() -> Void)?
     #endif
@@ -55,6 +57,7 @@ final class Pipeline {
          stderr: @escaping (Data) throws -> Void = { try FileHandle.standardError.write(contentsOf: $0) }) {
         self.stdout = stdout
         self.stderr = stderr
+        voiceControl = options.voiceControl
         decode = Lane("decode", limit: limit)
         processor = EventProcessor(diagnose: options.diagnose, schema: options.schema,
                                    marker: options.marker, trace: options.trace, study: options.study, early: options.early,
@@ -90,6 +93,18 @@ final class Pipeline {
             }
         }
         if !accepted { fail("capture queue overflowed") }
+    }
+
+    // Use the same FIFO as replies so a new request invalidates an older
+    // playback before a late stop can reach it. Optional hints can be lost
+    // under backpressure without making request-based interruption fail.
+    func submitVoiceStop(_ token: UInt64, at nanos: UInt64) {
+        guard voiceControl != nil else { return }
+        _ = decode.submit {
+            guard !self.shouldStop, self.processor.verified else { return }
+            let line = #"{"type":"voice_stop","playback":\#(token),"time":\#(nanos)}"# + "\n"
+            _ = self.output.submit { try? self.stdout(Data(line.utf8)) }
+        }
     }
 
     private func emit(_ data: Data, delta: Bool) {

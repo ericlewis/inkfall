@@ -73,6 +73,37 @@ struct MenuTests {
         fatalError("Timeout at line \(line)")
     }
 
+    static func voiceChecks() async throws {
+        let model = MenuModel()
+        precondition(!model.voiceBargeIn && model.canUseVoiceBargeIn)
+        SkydiveMonitor.publish?([57])
+        model.connect(pid: 57)
+        await until { model.ready }
+        model.voiceBargeIn = true
+        await until { !model.voiceAvailable }
+        precondition(model.ready && !model.voiceBargeIn && !model.canUseVoiceBargeIn && model.bargeIn)
+        model.disconnect()
+        await until { !model.active }
+        SkydiveMonitor.publish?([58])
+        model.connect(pid: 58)
+        await until { model.ready }
+        precondition(model.canUseVoiceBargeIn)
+        model.voiceBargeIn = true
+        model.bargeIn = false
+        precondition(!model.voiceBargeIn && !model.canUseVoiceBargeIn)
+        model.bargeIn = true
+        precondition(!model.voiceBargeIn && model.canUseVoiceBargeIn)
+        model.voiceBargeIn = true
+        model.disconnect()
+        await until { !model.active }
+        precondition(!MenuModel().voiceBargeIn)
+        let log = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/events")
+        let text = try String(contentsOf: log, encoding: .utf8)
+        precondition(text.contains("voice_barge_in") && !text.contains("mic_barge_in"))
+        try FileManager.default.removeItem(at: log)
+        UserDefaults.standard.values = [:]
+    }
+
     static func previewChecks() async throws {
         var played = 0
         var stopped = 0
@@ -372,6 +403,7 @@ struct MenuTests {
         case "--unsafe-live": try fakeService()
         case "--exercise-menu":
             alarm(15)
+            try await voiceChecks()
             try await previewChecks()
             try await restorationChecks()
             try await fallbackChecks()
@@ -472,6 +504,10 @@ struct MenuTests {
                 precondition(key as? String == "test-only")
             }
             try record(command)
+            if pid == 57 && command["voice_barge_in"] as? Bool == true {
+                try output.write(contentsOf: Data("{\"state\":\"voice_unavailable\"}\n".utf8))
+                continue
+            }
             if pid == 56 {
                 let state = command["barge_in"] as? Bool == false ? "speaking" : "quiet"
                 try output.write(contentsOf: Data("{\"state\":\"listening\"}\n{\"state\":\"\(state)\"}\n".utf8))

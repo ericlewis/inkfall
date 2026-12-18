@@ -31,6 +31,13 @@ copies of the Skydive binaries.
   Treat the output of `--pipe` and any saved JSONL as sensitive.
   In [early mode](docs/adapters.md#experimental-early-sentences) this can
   include drafts that Skydive later changes or never displays.
+- **[Voice barge-in](docs/mic-barge-in.md).** Off by default for each
+  launch. Inkfall never opens an input device or requests microphone
+  permission. Skydive handles its own voice input. While a built-in voice
+  plays, the existing debugger can read the orb’s Boolean speaking flag.
+  The flag stays local and never goes to a voice provider or drop-in.
+  Local debug logging can reveal playback and activity timing. The
+  barge-in messages contain no audio, text, voice ID or credentials.
 - **Local speech.** macOS voices and Voca synthesize speech on your Mac.
   [Voca setup](adapters/voca/README.md#get-started) downloads models and
   dependencies from Hugging Face, GitHub and the npm registry. It checks

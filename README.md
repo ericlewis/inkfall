@@ -45,7 +45,7 @@ Inkfall takes no screenshots, uses no OCR and leaves Skydive.app untouched.
 playback short. Turn off **Barge-in** when you want the queued lines
 to finish.
 
-**Follow Skydive.** Keep a waveform button beside Skydive for quick
+**Follow Skydive.** Keep a waveform button beside Skydive’s input bar for quick
 access to voice controls. **Auto-connect** starts listening when Skydive
 opens and disconnects when it quits.
 
@@ -73,8 +73,8 @@ cd inkfall
 > stops capture if the debugger stops making progress for five seconds.
 
 1. Open Skydive and click the **waveform** in your Mac’s menu bar.
-2. Click **Connect**. When you see **Listening**, try the demo below
-   within two minutes. Inkfall uses your Mac’s default voice.
+2. Click **Connect**. As soon as you see **Listening**, try the demo
+   below. Inkfall uses your Mac’s default voice.
 3. Click **Disconnect** to stop capture. **Quit Inkfall** closes the app.
 
 Inkfall opens disconnected on first launch. To open it again without
@@ -109,22 +109,24 @@ ElevenLabs or drop-in voice once so Inkfall can remember it next time.
 | **Speed** | Appears for engines with speed control. Voca supports 0.8× to 1.5×. A change stops current playback and applies to the next line. |
 | **Options → Configure** | Choose **Stream chunks** or a setting the selected adapter provides. Changing an option restarts the player and keeps capture connected. |
 | **Barge-in** | On by default for supported players. A new request stops speech and clears queued lines. Changing this switch leaves the current playback alone. |
+| **Voice barge-in** | Experimental, off by default. Stop a built-in voice earlier when Skydive’s orb detects speech. Inkfall never opens the microphone. |
 | **Stop Speaking** | Silence the rest of this reply. Speech resumes with the next request, even if barge-in is off. |
 | **Auto-connect** | Off by default. Enable it to connect when one Skydive instance is running. Inkfall disconnects when that instance quits. |
-| **Show beside Skydive** | Off by default. Click the waveform beside Skydive to open Inkfall’s controls, even while a reply is playing. |
+| **Show beside Skydive** | Off by default. Click the waveform beside the input bar to open Inkfall’s controls, even while a reply is playing. |
 | **Notifications** | Off by default. Enable macOS alerts for connection errors, playback failures and fallback activation. |
 
 With a single Skydive instance open, the waveform follows the edge of
 the input field as it expands and shrinks. It keeps the same gap while
-you drag Skydive.
-When Skydive switches to the orb, the button sits at its upper right,
-clear of the task label and stop button. It moves to the left if space
-is tight. Dragging Skydive closes the floating controls as soon as the
-window moves. Click the waveform to reopen them without interrupting
+you drag Skydive and moves to the left if space is tight. The button
+hides while Skydive shows the orb. Tap the orb to bring back the input
+bar and waveform, or open Inkfall from the menu bar.
+
+Dragging Skydive closes the floating controls as soon as the window
+moves. Click the waveform to reopen them without interrupting
 playback. Use **Stop Speaking** to silence a reply or **Stop Preview**
 to cancel a sample.
 
-Blue indicates the orb or a busy input bar. Orange indicates playback
+Blue indicates a busy input bar. Orange indicates playback
 from a built-in player. Rebuild older Voca installations
 with `./adapters/voca/setup.sh` and then `./menu.sh` for playback feedback.
 
@@ -134,9 +136,18 @@ If Inkfall loses the field edge briefly, it keeps the last measured width.
 If the edge stays unavailable, it leaves room for the expanded field.
 The button hides when the panel disappears or neither side has room.
 
-Skydive tells Inkfall when it registers a new request. For spoken requests
-there’s a delay while Skydive processes your speech. Inkfall never opens
-the microphone.
+**Barge-in** interrupts when Skydive registers a typed or spoken request.
+To try stopping sooner, turn on **Voice barge-in** and keep Skydive’s
+Listening orb visible. During playback, Inkfall checks for a new, sustained
+speech signal from the orb. If the flag is high as playback begins,
+Inkfall waits for a new request. This fallback also covers a hidden
+orb or a missed signal.
+
+The orb can react to other sounds, including speaker output. If speech
+cuts off unexpectedly, turn off **Voice barge-in** and leave **Barge-in**
+on. The voice switch resets when you quit or turn off **Barge-in**.
+Drop-ins and the standalone CLI use request events only.
+[How voice interruption works](docs/mic-barge-in.md)
 
 If several copies of Skydive are open, **Connect** lets you pick a process.
 After a manual disconnect, use **Connect** to resume or reopen Skydive.
@@ -350,8 +361,10 @@ See the [security policy](SECURITY.md) for details and private reporting.
 
 - **Connect is unavailable.** Open Skydive. If multiple copies are running,
   select the one you want from **Connect**.
-- **Listening ends before you hear anything.** Send a new request within
-  two minutes of connecting. After an update, try the
+- **Listening ends before you hear anything.** Reconnect and ask a question
+  as soon as **Listening** appears. Inkfall checks for a recognizable
+  request or reply within 256 messages or two minutes, whichever comes
+  first. After an update, try the
   [offline compatibility check](docs/capture.md#check-a-build-without-attaching).
 - **Voca is missing from the menu.** Check `./run.sh --list-engines`.
   If Voca is installed, quit Inkfall and run `./menu.sh` to bundle it.

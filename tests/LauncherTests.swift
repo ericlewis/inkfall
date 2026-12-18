@@ -40,14 +40,35 @@ private func fixture(_ helper: String) throws {
     if helper == "InkfallCapture" {
         try record("calls")
         if service {
-            precondition(args == ["--unsafe-live", "--pid", "42"])
+            precondition(args == ["--unsafe-live", "--pid", "42", "--voice-control"])
             if fault == "capture" { exit(19) }
+            let control = dup(STDIN_FILENO)
+            defer { close(control) }
+            var token: UInt64 = 0
             let fd = open(root.appendingPathComponent("events").path, O_RDONLY)
             precondition(fd >= 0 && dup2(fd, STDIN_FILENO) == STDIN_FILENO)
             close(fd)
             if fault != "late-ready" { fputs("listening to Skydive PID 42\n", stderr) }
             while let line = readLine() {
-                if fault == "late-ready" && line == "ready" {
+                if fault == "voice", line.hasPrefix("fixture-") {
+                    if line == "fixture-unavailable" {
+                        fputs("inkfall: voice unavailable\n", stderr)
+                        continue
+                    }
+                    if line == "fixture-read" || line == "fixture-zero" {
+                        var fd = pollfd(fd: control, events: Int16(POLLIN), revents: 0)
+                        var word: UInt64 = 0
+                        precondition(poll(&fd, 1, 3000) == 1 && read(control, &word, 8) == 8)
+                        precondition((word == 0) == (line == "fixture-zero"))
+                        if word != 0 { token = word }
+                        continue
+                    }
+                    let now = DispatchTime.now().uptimeNanoseconds
+                    let time = line == "fixture-old" ? now - 1_000_000_000 : now
+                    let id = line == "fixture-wrong" ? token &+ 1 : token
+                    let stop = #"{"type":"voice_stop","playback":\#(id),"time":\#(time)}"#
+                    try FileHandle.standardOutput.write(contentsOf: Data((stop + "\n").utf8))
+                } else if fault == "late-ready" && line == "ready" {
                     fputs("listening to Skydive PID 42\n", stderr)
                 } else {
                     try FileHandle.standardOutput.write(contentsOf: Data((line + "\n").utf8))
@@ -68,7 +89,10 @@ private func fixture(_ helper: String) throws {
             exit(8)
         }
         while let line = readLine() {
-            if fault == "playback" {
+            if fault == "voice" {
+                precondition(env["INKFALL_PLAYBACK_GATE"] == nil)
+                PlaybackSignal.set(line != request)
+            } else if fault == "playback" {
                 precondition(env["INKFALL_PLAYBACK_EVENTS"] == "1")
                 try FileHandle.standardOutput.write(contentsOf: Data("ignore\nspeaking\nquiet\n".utf8))
             } else if fault == "late-ready" {
@@ -417,6 +441,51 @@ private final class Menu {
     }
 }
 
+private func checkVoiceBargeIn(_ checkout: URL) throws {
+    let session = try Menu(checkout, fault: "voice")
+    let cloud = #"{"type":"configure","tts":"elevenlabs","voice":"demo","api_key":"private-key","barge_in":true,"voice_barge_in":true}"#
+    let line = demo.trimmingCharacters(in: .newlines)
+    try session.control(cloud)
+    try session.send(line)
+    try session.expect("speaking")
+    let first = try session.received(line)
+    precondition(first.helper == "ElevenLabsSpeaker")
+    // Private controls never enter the speaker's input queue. Only a fresh
+    // stop for the same playback may interrupt, even before a new request.
+    try session.send("fixture-read", "fixture-wrong", "fixture-old", line)
+    _ = try session.received(line)
+    try session.send("fixture-stop")
+    try session.expect("quiet")
+    try session.expect("muted")
+    try session.send("fixture-zero", line, request, line)
+    try session.expect("listening")
+    let next = try session.received(request)
+    try session.expect("speaking")
+    _ = try session.received(line)
+    precondition(next.pid != first.pid)
+    // The same stop arriving again cannot mute the replacement. An ordinary
+    // request invalidates the current token before a delayed signal arrives.
+    try session.send("fixture-stop", "fixture-read", request, "fixture-zero", "fixture-stop", line)
+    try session.expect("quiet")
+    _ = try session.received(request)
+    try session.expect("speaking")
+    _ = try session.received(line)
+    let off = cloud.replacingOccurrences(of: "\"voice_barge_in\":true", with: "\"voice_barge_in\":false")
+    try session.control(off)
+    try session.send("fixture-read", "fixture-zero", "fixture-stop", request)
+    try session.expect("quiet")
+    _ = try session.received(request)
+    try session.control(cloud)
+    try session.send("fixture-unavailable")
+    try session.expect("voice_unavailable")
+    try session.send(line, request)
+    try session.expect("speaking")
+    try session.expect("quiet")
+    _ = try session.received(line)
+    _ = try session.received(request)
+    try session.end()
+}
+
 private func checkFallback(_ checkout: URL) throws {
     let primary = #"{"type":"configure","tts":"elevenlabs","voice":"demo","api_key":"private-key","barge_in":true}"#
     let enabled = #"{"type":"configure","tts":"elevenlabs","voice":"demo","api_key":"private-key","barge_in":false,"fallback_voice":"Test Voice"}"#
@@ -662,6 +731,7 @@ enum LauncherTests {
         }
         try checkLauncher(root)
         try checkMenu(root)
+        try checkVoiceBargeIn(root)
         try checkFallback(root)
         print("Launcher and menu service tests passed")
     }

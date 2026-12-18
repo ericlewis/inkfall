@@ -320,6 +320,10 @@ or unsupported. In a CLI pipeline, the player receives the events and
 must honor `--no-barge-in` if it advertises barge-in. The player also
 receives optional deltas in complete mode and should ignore them.
 
+**Voice barge-in** is an additional menu control for built-in players.
+The menu service handles the orb signal itself. Drop-ins see the same
+`request_started` events as before and receive no speaking flags.
+
 The capture helper always discards unfinished commands when Skydive registers
 a new request. Turning off barge-in preserves active and queued speech. It
 can’t recover a discarded draft. A command first seen after the new request

@@ -40,6 +40,12 @@ enum InkfallCapture {
                     selected = pid
                 case "--study-sentences" where !options.study: options.study = true
                 case "--early-sentences" where !options.early: options.early = true
+                case "--voice-control" where options.voiceControl == nil:
+                    // Private menu service input only. No meter on public
+                    // JSONL, the CLI speaker pipe or diagnostic captures.
+                    var info = stat()
+                    guard fstat(STDIN_FILENO, &info) == 0, info.st_mode & S_IFMT == S_IFIFO else { invalidArguments() }
+                    options.voiceControl = STDIN_FILENO
                 case "--diagnose": options.diagnose = true
                 case "--diagnose-schema": options.schema = true
                 case "--trace-updates": options.trace = true
@@ -50,6 +56,8 @@ enum InkfallCapture {
                 default: invalidArguments()
                 }
             }
+            guard options.voiceControl == nil || (!options.study && !options.early && !options.diagnose &&
+                  !options.schema && !options.trace && options.marker == nil) else { invalidArguments() }
             guard live, !options.study || (!options.early && !options.diagnose && !options.schema &&
                   !options.trace && options.marker == nil) else { invalidArguments() }
             try capture(selected, options: options)

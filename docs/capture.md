@@ -32,7 +32,9 @@ answer. It has no view of the underlying screen.
 The report includes file hashes, image UUIDs and two offsets. The
 `getter_offset` is relative to LiveKitWebRTC and `caller_offset` is
 relative to Skydive. Inkfall resolves each against its loaded image.
-Look for `signatures_verified` and `hooks_verified`. Offline
+Look for `signatures_verified` and `hooks_verified`. The separate
+`voice_meter_verified` field reports whether the optional orb pattern
+matched. A missing match leaves request-based stops available. Offline
 discovery leaves `runtime_events` set to `unchecked`. An app version
 number alone tells you very little about compatibility.
 
@@ -97,12 +99,30 @@ access fails, Inkfall uses the configured macOS fallback or stays
 disconnected if fallback is off.
 Once the player is ready to configure, the app starts a private [Swift service](../cmd/inkfall/Session.swift)
 for the selected PID. The app sends settings over stdin and receives status
-over stdout. No socket, login item, or system service is installed.
+over stdout. No listening port, login item or system service is installed.
 
 Built-in players report when playback starts and stops. The menu uses
 those signals to stop voice previews and change the waveform color.
 The service discards drop-in stdout, so a drop-in cannot report playback
 over that channel. The waveform can follow Skydive with capture disconnected.
+
+With [Voice barge-in](mic-barge-in.md), the service sends a playback token
+over a private pipe to the existing capture helper. The helper checks
+Skydive’s speaking flag and sends a confirmed stop back in order with
+ordinary requests. The service consumes this message locally. The public
+JSON Lines stream and voice adapters receive no activity data.
+
+Each command on the private pipe is a 64-bit little-endian value. A
+nonzero value is the playback start time in monotonic nanoseconds. Zero
+disarms the meter. At each debugger stop, the helper applies the newest
+queued command before reading the flag. An invalid stream or more than
+32 pending commands disables the meter. The menu receives
+`voice_unavailable` and continues using request events.
+
+A confirmed stop has type `voice_stop`, a `playback` token and a `time`
+on the same monotonic clock. The service checks the token and rejects
+stops that are at least 500 ms old. If the queue is full the helper can
+drop this hint. A new request still interrupts through the normal path.
 
 Changing voices replaces only the speech process. Changing barge-in controls
 whether new requests reach the player. **Stop Speaking** stops the player
@@ -129,8 +149,9 @@ width for up to 250 ms. If the edge remains unknown, Inkfall uses an
 available Accessibility measurement or reserves the expanded width.
 That can leave extra space beside a compact field.
 
-The orb uses a separate position above the task label so the waveform
-stays clear of Skydive’s stop button. Turning the waveform on does not
+Inkfall hides the waveform and its floating controls in both orb layouts,
+even if Accessibility still reports a previous input field. The button
+returns when the input bar reappears. Turning the waveform on does not
 attach LLDB or start speech.
 
 ## Measure early sentences
@@ -188,7 +209,7 @@ renderer test. The menu and default CLI playback still wait for `ready`.
 | Connect is unavailable | Open Skydive first. If several copies are running, choose the matching PID. In Terminal, use `pgrep -x Skydive` and `--pid PID`. |
 | The build can’t find LLDB | Check `xcode-select -p` and select full Xcode. If you moved Xcode, rebuild with `make -B all` and then run `./menu.sh --build`. |
 | Connection fails after an update | Run the offline check above. If it passes, disconnect the menu and try `./run.sh --unsafe-live --dry-run` for diagnostics. Live capture still attaches in this mode. |
-| Listening ends before a reply | Ask a new question within two minutes of connecting. An unsupported event format can also end capture. |
+| Listening ends before a reply | Reconnect and ask a question right away. Background messages count toward the 256-message startup limit, which can arrive before the two-minute deadline. An unsupported event format can also end capture. |
 | A voice stays silent | Check the selected voice with `say -v '?'` and try the [offline sample](adapters.md#try-a-line-without-skydive). A muted session waits for the next request. |
 | Rebuilding the menu app fails | Quit Inkfall first, then run `./menu.sh --build`. The script protects a running or unverified bundle from replacement. |
 

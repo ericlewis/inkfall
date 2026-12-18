@@ -32,16 +32,19 @@ struct ImageSite {
 struct CaptureSites {
     let getter: ImageSite
     let caller: ImageSite
+    let meter: MeterSites?
 
     init(_ plan: CapturePlan) {
         getter = ImageSite(path: plan.framework, uuid: plan.frameworkUUID, offset: plan.getterOffset)
         caller = ImageSite(path: plan.executable, uuid: plan.appUUID, offset: plan.callerOffset)
+        meter = plan.meter
     }
 
     #if CAPTURE_TESTS
-    init(getter: ImageSite, caller: ImageSite) {
+    init(getter: ImageSite, caller: ImageSite, meter: MeterSites? = nil) {
         self.getter = getter
         self.caller = caller
+        self.meter = meter
     }
     #endif
 }
@@ -154,6 +157,9 @@ struct DebugSession {
         guard breakpoint.IsValid(), breakpoint.GetNumLocations() == 1 else {
             throw CaptureError("receive breakpoint did not resolve")
         }
+        var meter = pipeline.voiceControl.flatMap {
+            OrbMeter(target: &target, base: caller - sites.caller.offset, sites: sites.meter, input: $0)
+        }
         var event = lldb.SBEvent()
         while listener.GetNextEvent(&event) { event = lldb.SBEvent() }
         if pipeline.shouldStop { return }
@@ -162,6 +168,7 @@ struct DebugSession {
         let elapsed = DispatchTime.now().uptimeNanoseconds - attached
         try pulse()
         pipeline.log("listening to Skydive PID \(pid)")
+        if pipeline.voiceControl != nil && meter == nil { pipeline.log("inkfall: voice unavailable") }
         pipeline.log(String(format: "inkfall: attach to initial resume lower_bound_ms=%.3f", Double(elapsed) / 1e6))
         var metrics = PauseMetrics()
         defer { if metrics.count > 0 { pipeline.log(metrics.report) } }
@@ -184,6 +191,7 @@ struct DebugSession {
                   lldb.SBProcess.GetStateFromEvent(event) == lldb.eStateStopped else { continue }
 
             let started = DispatchTime.now().uptimeNanoseconds
+            meter?.beginStop()
             var packets: [Data?] = []
             for index in 0..<process.GetNumThreads() {
                 var thread = process.GetThreadAtIndex(Int(index))
@@ -191,8 +199,12 @@ struct DebugSession {
                 guard reason != lldb.eStopReasonSignal, reason != lldb.eStopReasonException else {
                     throw CaptureError("Skydive stopped on a signal or exception, detaching")
                 }
-                guard reason == lldb.eStopReasonBreakpoint, thread.GetStopReasonDataCount() > 0,
-                      thread.GetStopReasonDataAtIndex(0) == breakpoint.GetID() else { continue }
+                guard reason == lldb.eStopReasonBreakpoint, thread.GetStopReasonDataCount() > 0 else { continue }
+                let id = thread.GetStopReasonDataAtIndex(0)
+                guard id == breakpoint.GetID() else {
+                    meter?.observe(id, on: &thread, at: started)
+                    continue
+                }
                 let frame = thread.GetFrameAtIndex(0)
                 switch CapturePacket.read(frame: frame, process: &process, expected: caller) {
                 case .skip: break
@@ -200,6 +212,7 @@ struct DebugSession {
                 case .bytes(let bytes): packets.append(bytes)
                 }
             }
+            let voiceStop = meter?.advance(at: started)
             #if CAPTURE_TESTS
             duringStop?()
             #endif
@@ -210,6 +223,18 @@ struct DebugSession {
             metrics.record(resumed - started)
             try pulse()
             for packet in packets { pipeline.submit(packet, at: resumed) }
+            if meter?.failed == true {
+                meter = nil
+                pipeline.log("inkfall: voice unavailable")
+            } else if let voiceStop {
+                pipeline.submitVoiceStop(voiceStop, at: started)
+            } else if let observation = meter?.observation {
+                switch observation {
+                case .baseline: pipeline.log("inkfall: voice baseline")
+                case .candidate: pipeline.log("inkfall: voice candidate")
+                case .ambiguous: pipeline.log("inkfall: voice ambiguous")
+                }
+            }
         }
     }
 }

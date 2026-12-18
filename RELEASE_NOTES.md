@@ -5,6 +5,11 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 
 ## What it does
 
+- Replaces the menu’s microphone experiment with optional **Voice barge-in**.
+  Inkfall uses Skydive’s speaking indicator during built-in playback.
+  It no longer starts an input device or holds audio for detector setup.
+  The switch starts off on each launch. Request stops stay on by default.
+
 - Adds optional [OpenAI, OpenRouter and Hugging Face players](adapters/cloud/README.md).
   Use them directly or install profiles for the menu and CLI. The default
   build leaves them out. OpenAI uses Realtime by default.
@@ -12,8 +17,8 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
   selection to VoiceOver in both the menu bar and the Skydive controls.
 - Opens the controls on every waveform click. **Stop Speaking** and
   **Stop Preview** stay inside the controls. The waveform follows the
-  input bar during drags and sits at the orb’s upper right to keep
-  Skydive’s stop button clear, even with long task labels. It tracks the
+  input bar, hides while Skydive shows the orb and returns with the field.
+  It tracks the
   [field’s clickable edge](docs/capture.md#how-the-waveform-follows-skydive)
   without requiring Accessibility and keeps its offset during a drag.
   A brief missed measurement no longer pushes the button sideways. Dragging
@@ -82,6 +87,19 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 
 ## Validation
 
+- The [retired mic detector](docs/mic-barge-in.md) caused playback
+  attenuation and output restarts. Its final speaker test played clearly
+  but missed a deliberate spoken interruption.
+- A separate [silent orb check](experiments/voice-meter/README.md#silent-live-check)
+  observed two flag changes from low to high during two spoken questions.
+  Inkfall opened no microphone. Tests with a disposable debugger target
+  cover sustained speech, idle playback, missing hooks, invalid flags and
+  excessive updates. The menu service rejected stale playback stops.
+- The first live ElevenLabs check on Mac speakers stopped the second
+  line with no deliberate interruption. The revised detector requires two
+  low readings at least 450 ms apart before accepting speech. It rejects
+  that false stop in replay. Deliberate voice-triggered stopping and
+  speaker echo rejection still need live verification.
 - The cloud tests use fake credentials, HTTP responses, WebSocket events
   and audio sinks. They exercise connection reuse, interruption, stale
   callbacks, provider errors and disposable installs. Public catalog
@@ -94,8 +112,8 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
   the field and waveform fell from 100.5 to 5.5 points. It held steady
   for 55 seconds. This check did not measure drag latency.
 - Synthetic tests cover expansion and collapse across 381 input widths,
-  missed measurements, a 120-frame drag and stop-button clearance across
-  899 label widths for each observed orb layout. They also simulate
+  missed measurements, a 120-frame drag and hiding the waveform on both
+  orb layouts, including during transitions. They also simulate
   dragging at 60 and 120 Hz, a delayed lookup, a stationary click and
   the menu closing when the window moves.
 - A public ElevenLabs MP3 downloaded and played with the test player
@@ -207,8 +225,9 @@ standalone ElevenLabs check used simulated input.
   and routing services may forward text to another provider.
 - The ElevenLabs player sends completed lines to its API. The menu can
   reuse the key saved in Keychain. Terminal users supply `ELEVENLABS_API_KEY`.
-- Barge-in depends on Skydive registering a new task, which happens after
-  speech begins. Capture discards unfinished lines at that point regardless
+- Ordinary barge-in waits for Skydive to register a new task. Voice
+  barge-in depends on the orb and may respond to speaker output.
+  Capture discards unfinished lines on a new task regardless
   of the playback preference. A later command carries no task ID and could
   still contain text from the previous request.
 
