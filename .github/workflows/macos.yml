@@ -1,0 +1,31 @@
+name: macOS
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the CLI and menu app
+        run: |
+          ./run.sh --help
+          ./menu.sh --build
+          /usr/bin/codesign --verify --deep --strict .build/Inkfall.app
+      - name: Exercise the bundled adapters without audio or API calls
+        run: |
+          for voice in say elevenlabs; do
+            echo '{"type":"assistant_response","id":"c1","text":"Select Sound."}' |
+              .build/Inkfall.app/Contents/Helpers/inkfall --stdin --tts "$voice" --dry-run
+          done
+      - name: Run offline tests
+        run: /usr/bin/python3 -m unittest discover -s tests
