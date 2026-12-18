@@ -143,26 +143,27 @@ struct EventTests {
 
     @Test func concurrentDeadlineCheck() throws {
         let entered = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
         let checked = DispatchSemaphore(value: 0)
-        let work = DispatchGroup()
+        var emitted = false
         let box = UncheckedBox(
             EventProcessor(
                 emit: { _, _ in
+                    emitted = true
                     entered.signal()
-                    release.wait()
+                    #expect(checked.wait(timeout: .now() + 2) == .success, "Deadline check blocked during emission")
                 }, log: { _ in }))
         let packet = try JSONSerialization.data(withJSONObject: batch(ready()))
-        DispatchQueue.global().async(group: work) { try! box.value.process(packet) }
-        #expect(entered.wait(timeout: .now() + 2) == .success)
-        DispatchQueue.global().async(group: work) {
-            try! box.value.checkDeadline()
+
+        // Keep the callback on the test thread. The simulated debugger must
+        // be able to run even when the test runner has no spare pool workers.
+        Thread.detachNewThread {
+            guard entered.wait(timeout: .now() + 2) == .success,
+                (try? box.value.checkDeadline()) != nil
+            else { return }
             checked.signal()
         }
-        let result = checked.wait(timeout: .now() + 2)
-        release.signal()
-        #expect(result == .success)
-        #expect(work.wait(timeout: .now() + 2) == .success)
+        try box.value.process(packet)
+        #expect(emitted)
     }
 
     @Test func responses() throws {
