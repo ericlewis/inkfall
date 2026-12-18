@@ -13,11 +13,21 @@
   <a href="#how-it-works">How it works</a>
 </p>
 
-**Inkfall gives Skydive a voice.** Listen to replies as they appear on your
-Mac. Choose a local voice or ElevenLabs, or pipe the text into your own app.
+**Inkfall reads Skydive’s replies aloud, and you can interrupt it.**
 
-Inkfall gets the text directly from Skydive. It takes no screenshots, uses
-no OCR, and leaves Skydive.app untouched.
+Ask Skydive for a thousand-word story. A few lines in, say *“Actually, make
+it a hundred.”* As soon as Skydive registers the new request, Inkfall stops
+mid-sentence, drops the queued lines, and picks up the shorter story as
+Skydive draws it.
+
+Skydive draws each line with a tool called `text1`. Inkfall reads the words
+before they become pixels, without screenshots, OCR, or changes to Skydive.app.
+
+Listen locally with [macOS `say`](#voices), stream audio from
+[ElevenLabs](#elevenlabs), or [build your own adapter](#build-an-adapter).
+Use **`--pipe`** to get the same JSON Lines stream as the built-in adapters,
+including the signal to stop playback. With **`--stdin`**, your own app can
+drive either voice even when Skydive is closed.
 
 ## Quick start
 
@@ -30,7 +40,10 @@ echo '{"type":"assistant_response","id":"demo","text":"The landing zone is clear
 ```
 
 **Listen to Skydive.** You’ll need an Apple silicon Mac, full Xcode selected
-with `xcode-select`, and Skydive **26.1214.1002552** running.
+with `xcode-select`, and Skydive running. Inkfall finds the capture addresses
+automatically. Live capture is currently limited to the verified Skydive
+build, **26.1214.1002552**. [Check another build](#check-a-skydive-build)
+without attaching a debugger.
 
 > [!WARNING]
 > Live capture is experimental. Inkfall uses an LLDB breakpoint that pauses
@@ -168,8 +181,7 @@ up to 256 KiB in one read and resumes Skydive. It skips oversized messages
 and other callers. An ordered worker parses the JSON after resume. If its
 queue overflows or fails to drain, capture exits with an error.
 
-<details>
-<summary><strong>Why only one Skydive build?</strong></summary>
+### Check a Skydive build
 
 An update can move the two addresses or change how the getter works. Before
 attaching, Inkfall checks the build, Skydive commit
@@ -185,10 +197,9 @@ You can check an installed bundle offline without launching it.
 ```
 
 The report includes both candidate offsets and binary fingerprints.
-`matches_live_pins: false` means that the build still needs validation
-before it can be used for live capture. Discovery never enables a new build.
-
-</details>
+`matches_live_pins: false` means the addresses were found but the binaries
+haven’t been approved for live capture. If discovery can’t identify both
+addresses unambiguously, the command exits with an error.
 
 <details>
 <summary><strong>Can Inkfall use Connection Log instead?</strong></summary>
@@ -196,9 +207,24 @@ before it can be used for live capture. Discovery never enables a new build.
 The Connection Log window exposes formatted `text1` commands through
 Accessibility, even when the drawing itself has no accessible text.
 Minimizing the window emptied the accessible list in our test. We found no
-equivalent reply stream in macOS unified logs. Skydive has a separate JSONL
-writer for saved task recordings, which also capture a movie. Inkfall reads
-the messages upstream and requires neither an open log window nor recording.
+equivalent reply stream in macOS unified logs.
+
+In the inspected build, the only code path we found that starts Skydive’s
+session JSONL writer requires **Save task recordings** and also sets up a
+movie recorder. The log schema keeps command text but omits the tool name
+and the task updates Inkfall uses for interruptions.
+
+To save replies and interruption events without a movie, redirect Inkfall’s
+own stream to a file. This still uses LLDB. The file contains reply text
+and any matching labels. This example prints the path before capture starts.
+
+```sh
+if log_dir=$(mktemp -d)
+then
+  echo "$log_dir/replies.jsonl"
+  ./run.sh --unsafe-live --pipe > "$log_dir/replies.jsonl"
+fi
+```
 
 </details>
 
