@@ -6,11 +6,28 @@ unset ELEVENLABS_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY HF_TOKEN
 scratch=$(mktemp -d)
 trap 'rm -r -- "$scratch"' EXIT
 
-# The CLI must start for --stdin even if neither developer toolchain is installed.
+# Xcode and SwiftPM can disagree on the deployment target or architectures
+# even inside one app. Check the packaged binaries, including each helper.
 verify_package() {
-    local contents="$1/Contents" binary linked resource
+    local contents="$1/Contents" binary linked resource minimum architectures target
+    minimum=$(plutil -extract LSMinimumSystemVersion raw menu/Info.plist)
+    [[ $(plutil -extract LSMinimumSystemVersion raw "$contents/Info.plist") == "$minimum" ]] || {
+        echo "Unexpected deployment target in $contents/Info.plist (expected $minimum)" >&2
+        return 1
+    }
     for binary in "$contents/MacOS/Inkfall" "$contents"/Helpers/{inkfall,InkfallCapture,InkfallWatchdog,SaySpeaker,ElevenLabsSpeaker}; do
         test -x "$binary"
+        architectures=$(xcrun lipo -archs "$binary")
+        if [[ $architectures != arm64 ]]; then
+            echo "$binary contains $architectures (expected arm64 only)" >&2
+            return 1
+        fi
+        target=$(xcrun vtool -show-build "$binary" | awk '$1 == "minos" { print $2 }')
+        if [[ $target != "$minimum" ]]; then
+            echo "$binary targets macOS $target (expected $minimum)" >&2
+            return 1
+        fi
+        # The CLI must start for --stdin without either developer toolchain.
         linked=$(xcrun otool -L "$binary")
         if [[ $binary == */InkfallCapture ]]; then
             [[ $linked == *LLDB.framework/* ]] || { echo "Missing LLDB in $binary" >&2; return 1; }
