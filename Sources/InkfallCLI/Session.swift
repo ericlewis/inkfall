@@ -23,7 +23,7 @@ private struct Control: Decodable {
     var revision: String?
 
     var selection: SpeechSelection? {
-        guard type == "configure", let tts, let engine = SpeechEngine.named(tts),
+        guard type == "configure", let tts, let engine = SpeechEngine.engine(withID: tts),
             revision == engine.revision, let voice
         else { return nil }
         if engine.requiresKey {

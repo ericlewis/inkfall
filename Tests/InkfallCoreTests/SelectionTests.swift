@@ -2,6 +2,25 @@ import InkfallCore
 import Testing
 
 struct SelectionTests {
+    @Test func lookupUsesEngineIDs() {
+        for engine in SpeechEngine.builtIns {
+            #expect(SpeechEngine.engine(withID: engine.id) == engine)
+        }
+        #expect(SpeechEngine.engine(withID: "macOS") == nil)
+    }
+
+    @Test func missingAndEmptyVoiceSelectTheSameDefaults() {
+        let missing: String? = nil
+        for engine in SpeechEngine.builtIns {
+            #expect(engine.select(voice: missing) == engine.select(voice: ""))
+            #expect(engine.select(voice: missing, dryRun: true) == engine.select(voice: "", dryRun: true))
+        }
+        #expect(SpeechEngine.say.select(voice: missing)?.arguments == [])
+        #expect(SpeechEngine.voca.select(voice: missing)?.arguments == ["--model", "tiny", "--voice", "a000"])
+        #expect(SpeechEngine.elevenLabs.select(voice: missing) == nil)
+        #expect(SpeechEngine.elevenLabs.select(voice: missing, dryRun: true)?.arguments == [])
+    }
+
     @Test func defaultVoiceNeedsNoArguments() {
         #expect(SpeechEngine.say.select() == .systemVoice)
         #expect(SpeechSelection.systemVoice.arguments.isEmpty)

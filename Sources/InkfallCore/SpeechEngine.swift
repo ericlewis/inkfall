@@ -72,7 +72,7 @@ package struct SpeechEngine: Identifiable, Equatable {
         speedRange: 0.8...1.5)
     package static let builtIns = [say, voca, elevenLabs]
 
-    package static func named(_ id: String) -> Self? {
+    package static func engine(withID id: String) -> Self? {
         builtIns.first { $0.id == id } ?? AdapterCatalog.installed(id)
     }
 
@@ -85,11 +85,13 @@ package struct SpeechEngine: Identifiable, Equatable {
 
     // The first model and voice are the defaults for a catalog-backed engine.
     package func select(
-        model: String? = nil, voice: String = "", speed: Double? = nil,
+        model: String? = nil, voice: String? = nil, speed: Double? = nil,
         settings: [String: String] = [:], dryRun: Bool = false
     ) -> SpeechSelection? {
         if dryRun && !supportsDryRun { return nil }
-        if directory != nil, voices.isEmpty, !voice.isEmpty { return nil }
+        // Saved selections and service messages encode the default voice as "".
+        let requestedVoice = voice.flatMap { $0.isEmpty ? nil : $0 }
+        if directory != nil, voices.isEmpty, requestedVoice != nil { return nil }
         var resolved: [String: String] = [:]
         for option in options {
             guard let value = settings[option.id] ?? option.choices.first?.id,
@@ -100,7 +102,7 @@ package struct SpeechEngine: Identifiable, Equatable {
         guard settings.keys.allSatisfy({ resolved[$0] != nil }) else { return nil }
         if let model, !models.contains(where: { $0.id == model }) { return nil }
         if let speed, speedRange?.contains(speed) != true { return nil }
-        let chosen = voice.isEmpty ? voices.first?.id ?? "" : voice
+        let chosen = requestedVoice ?? voices.first?.id ?? ""
         guard chosen.utf8.count <= 256, !chosen.hasPrefix("-"),
             chosen.rangeOfCharacter(from: .controlCharacters) == nil
         else { return nil }

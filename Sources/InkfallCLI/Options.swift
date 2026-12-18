@@ -48,7 +48,7 @@ struct Options {
         var options = Options()
         var hasInput = false
         var tts = ""
-        var voice = ""
+        var voice: String?
         var model: String?
         var speed: Double?
         var settings: [String: String] = [:]
@@ -106,7 +106,7 @@ struct Options {
         }
         if options.service || options.study {
             let flag = options.study ? "--study-sentences" : "--service"
-            guard options.live, tts.isEmpty, options.mode.isEmpty, voice.isEmpty,
+            guard options.live, tts.isEmpty, options.mode.isEmpty, voice == nil,
                 model == nil, speed == nil, settings.isEmpty,
                 !options.dryRun, options.bargeIn, !(options.study && options.service)
             else {
@@ -120,7 +120,7 @@ struct Options {
             throw Failure("Choose --mode complete, stream or early.")
         }
         if tts == "none" {
-            guard options.live, options.mode != "stream", voice.isEmpty,
+            guard options.live, options.mode != "stream", voice == nil,
                 model == nil, speed == nil, settings.isEmpty, !options.dryRun, options.bargeIn
             else {
                 throw Failure("Use --pipe with --unsafe-live and no speech options.")
@@ -128,7 +128,7 @@ struct Options {
             options.pipe = true
             return options
         }
-        guard let engine = SpeechEngine.named(tts.isEmpty ? "say" : tts) else {
+        guard let engine = SpeechEngine.engine(withID: tts.isEmpty ? "say" : tts) else {
             throw Failure("Unknown speech engine. Run --list-engines.")
         }
         if options.mode == "early" && engine != .say {
@@ -145,12 +145,12 @@ struct Options {
         }
         if engine.requiresKey {
             let env = ProcessInfo.processInfo.environment
-            if voice.isEmpty { voice = env["ELEVENLABS_VOICE_ID"] ?? "" }
+            if voice == nil { voice = env["ELEVENLABS_VOICE_ID"] }
             if !options.dryRun {
                 guard env["ELEVENLABS_API_KEY"]?.isEmpty == false else {
                     throw Failure("Set ELEVENLABS_API_KEY for ElevenLabs playback.")
                 }
-                guard !voice.isEmpty else {
+                guard voice?.isEmpty == false else {
                     throw Failure("Pass --voice VOICE_ID or set ELEVENLABS_VOICE_ID.")
                 }
             }

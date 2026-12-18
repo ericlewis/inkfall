@@ -51,6 +51,8 @@ struct AdapterTests {
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
         let engine = try #require(AdapterCatalog.discover(in: root).first)
         #expect(engine.id == "sample" && engine.select()?.arguments == [])
+        #expect(engine.select(voice: nil)?.arguments == [])
+        #expect(engine.select(voice: "")?.arguments == [])
         #expect(engine.select(dryRun: true) == nil && engine.select(voice: "x") == nil)
         #expect(engine.select(settings: ["unknown": "yes"]) == nil)
         #expect(SpeechEngine.builtIns.allSatisfy { $0.revision == nil })
