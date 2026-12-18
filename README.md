@@ -121,7 +121,7 @@ voices and options it advertises. Only select players you trust.
 | --- | --- | --- | --- |
 | [macOS `say`](adapters/say/SayStream.swift) | Whole lines by default. In `--mode stream`, verified fragments can play as sentences. | On your Mac | An installed voice. No API charges. |
 | [Tiny Voca and Micro Voca](#voca) | Sentence chunks from completed English lines | On your Mac | One-time model download. No API key. |
-| [ElevenLabs](#elevenlabs) | Audio as it arrives for each completed line | ElevenLabs synthesizes speech and your Mac plays it | A voice ID and API key. Usage charges may apply. |
+| [ElevenLabs](#elevenlabs) | Audio as it arrives for each completed line | ElevenLabs synthesizes speech and your Mac plays it | API key. Pick a voice in the menu or supply its ID in the CLI. Charges may apply. |
 | [Drop-in adapter](docs/adapters.md#install-a-drop-in-adapter) | JSON Lines with reply text and request events | Depends on the adapter | A trusted `speak` executable and `adapter.json` |
 
 All three built-in players support barge-in. Inkfall [waits for each line
@@ -148,16 +148,22 @@ opening Skydive or playing audio, [try a sample line](docs/adapters.md#try-a-lin
 ### ElevenLabs
 
 1. Choose **Voice → ElevenLabs…**, enter your API key and click **Load Voices**.
+   Inkfall automatically saves the key in macOS Keychain after the list loads.
 2. Search by name, language, accent or ID. Select a voice and click
    **Use ElevenLabs**. The menu shows its name.
 3. To switch, choose **Voice → Change ElevenLabs Voice…** and click
-   **Load Voices** again. Leave the key field blank to reuse the current key.
+   **Load Voices** again. Leave the key field blank to reuse the saved key.
 
 The [voice list](https://elevenlabs.io/docs/api-reference/voices/search)
 comes from your ElevenLabs account. Inkfall searches it locally. If your key
 can synthesize speech but can’t list voices, choose **Enter ID manually**.
-Switching to a local player or quitting clears the active key. The CLI still
-accepts a voice ID through `--voice` or `ELEVENLABS_VOICE_ID`.
+That path saves the key when you click **Use ElevenLabs**.
+
+After a restart, choose ElevenLabs again to use the saved key. The menu
+starts with a local voice. **Forget Key** removes the Keychain entry and
+switches active ElevenLabs playback to macOS. The CLI uses
+`ELEVENLABS_API_KEY` and accepts a voice ID through `--voice` or
+`ELEVENLABS_VOICE_ID`.
 
 The adapter streams audio from `eleven_flash_v2_5`. In an
 [end-to-end test](RELEASE_NOTES.md#validation), a spoken follow-up in Skydive

@@ -9,9 +9,10 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
   that compares two draft prefixes with the completed text and measures
   possible lead time. It never starts a voice adapter or changes normal
   playback timing.
-- Adds a searchable ElevenLabs voice list in the menu. Load it with your
-  session key, search locally, and select a voice by name. Manual ID
-  entry is available for keys without permission to list voices.
+- Adds a searchable ElevenLabs voice list in the menu. Search locally and
+  select a voice by name. Manual ID entry is available for keys without
+  permission to list voices. The menu saves the API key in macOS Keychain
+  automatically and offers **Forget Key** to remove it.
 - Discovers [drop-in players](docs/adapters.md#install-a-drop-in-adapter)
   from `adapter.json` and a sibling `speak` executable. The menu refreshes
   when opened. Use `--adapter-dir` to find the folder, `--list-engines --json`
@@ -23,8 +24,8 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
   is macOS 14. Building from source requires a Mac that can run
   [Xcode 27](https://developer.apple.com/xcode/system-requirements).
 - Watches for Skydive opening and closing. Auto-connect is opt-in. The menu
-  remembers the two switches and the local voice. Cloud settings last only
-  for the current app session.
+  remembers the two switches and the local voice. Cloud and drop-in players
+  must be selected again after relaunch.
 - Adds optional [Tiny Voca and Micro Voca](adapters/voca/README.md) for
   on-device English speech. `--list-engines` shows installation status and
   Voca’s models, voice IDs and speed range. Use `say -v '?'` for installed
@@ -61,6 +62,7 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 - Simulated ElevenLabs voice listings cover pagination, filtering,
   duplicates, cancellation, access errors and redirect refusal. Live
   playback tests below used a voice ID and did not exercise account lookup.
+  Keychain tests use an in-memory substitute and leave real credentials alone.
 - Offline tests use disposable adapters to verify manifest validation,
   discovery without execution, option forwarding, installation and removal
   while the menu is running, and separation of adapter output from menu status.
@@ -141,8 +143,8 @@ standalone ElevenLabs check used simulated input.
   drawn with the same command can also appear in the JSON Lines stream.
 - In `--mode stream`, macOS `say` can split verified fragments into
   sentences after `ready`. A line without fragments still plays whole.
-- The ElevenLabs player sends completed lines to its API. The menu holds the API
-  key in memory for the session. Terminal users supply `ELEVENLABS_API_KEY`.
+- The ElevenLabs player sends completed lines to its API. The menu can
+  reuse the key saved in Keychain. Terminal users supply `ELEVENLABS_API_KEY`.
 - Barge-in depends on Skydive registering a new task, which happens after
   speech begins. Capture discards unfinished lines at that point regardless
   of the playback preference. A later command carries no task ID and could

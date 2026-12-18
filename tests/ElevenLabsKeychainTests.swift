@@ -1,0 +1,105 @@
+import Foundation
+import Security
+
+// Only the in-memory calls below are passed to the actor. No Keychain I/O.
+private final class FakeKeychain {
+    typealias Query = ElevenLabsKeychain.Calls.Query
+    var data: Data?
+    var events: [String] = []
+    var failing: String?
+
+    func record(_ operation: String, _ query: Query, extra: Int = 0) -> Bool {
+        precondition(query[kSecClass as String] as? String == kSecClassGenericPassword as String)
+        precondition(query[kSecAttrService as String] as? String == "com.ericlewis.inkfall.elevenlabs")
+        precondition(query[kSecAttrAccount as String] as? String == "api-key")
+        precondition(query.count == 3 + extra)
+        events.append(operation)
+        return operation != failing
+    }
+
+    var calls: ElevenLabsKeychain.Calls {
+        .init(lookup: { query in
+            let metadata = query[kSecReturnAttributes as String] as? Bool == true
+            precondition(query[kSecMatchLimit as String] as? String == kSecMatchLimitOne as String)
+            precondition(metadata != (query[kSecReturnData as String] as? Bool == true))
+            guard self.record(metadata ? "check" : "load", query, extra: 2) else { return (errSecAuthFailed, nil) }
+            guard let data = self.data else { return (errSecItemNotFound, nil) }
+            return (errSecSuccess, metadata ? nil : data)
+        }, add: { query in
+            precondition(query[kSecAttrLabel as String] as? String == "Inkfall ElevenLabs API key")
+            guard self.record("add", query, extra: 2) else { return errSecInteractionNotAllowed }
+            guard self.data == nil else { return errSecDuplicateItem }
+            self.data = query[kSecValueData as String] as? Data
+            return errSecSuccess
+        }, update: { query, changes in
+            guard self.record("update", query) else { return errSecUserCanceled }
+            precondition(changes.count == 1)
+            self.data = changes[kSecValueData as String] as? Data
+            return errSecSuccess
+        }, remove: { query in
+            guard self.record("remove", query) else { return errSecAuthFailed }
+            guard self.data != nil else { return errSecItemNotFound }
+            self.data = nil
+            return errSecSuccess
+        })
+    }
+}
+
+@main
+struct ElevenLabsKeychainTests {
+    static func rejects(_ action: () async throws -> Void) async {
+        do {
+            try await action()
+            preconditionFailure("Expected Keychain error")
+        } catch {
+            let message = error.localizedDescription
+            precondition(error is LocalizedError && message.contains("ElevenLabs") && !message.contains("mock-secret"))
+        }
+    }
+
+    static func main() async throws {
+        let fake = FakeKeychain()
+        let store = ElevenLabsKeychain(calls: fake.calls)
+        let missing = try await store.contains()
+        precondition(!missing && fake.events == ["check"])
+        await rejects { _ = try await store.load() }
+        try await store.remove()
+
+        fake.events = []
+        try await store.save("mock-secret-one")
+        let saved = try await store.contains()
+        let first = try await store.load()
+        precondition(saved && first == "mock-secret-one" && fake.events == ["add", "check", "load"])
+        try await store.save("mock-secret-two")
+        let changed = try await store.load()
+        precondition(changed == "mock-secret-two" && fake.events.suffix(3) == ["add", "update", "load"])
+
+        for operation in ["check", "load", "add", "update", "remove"] {
+            fake.failing = operation
+            await rejects {
+                switch operation {
+                case "check": _ = try await store.contains()
+                case "load": _ = try await store.load()
+                case "remove": try await store.remove()
+                default: try await store.save("mock-secret-replacement")
+                }
+            }
+            precondition(fake.events.last == operation && fake.data == Data("mock-secret-two".utf8))
+        }
+
+        fake.failing = nil
+        try await store.remove()
+        let remains = try await store.contains()
+        precondition(!remains && fake.data == nil)
+        fake.events = []
+        for invalid in ["", "mock-secret\ninjected", String(repeating: "x", count: 4097)] {
+            await rejects { try await store.save(invalid) }
+        }
+        precondition(fake.events.isEmpty)
+        for invalid in [Data(), Data([0xff]), Data("mock-secret\n".utf8)] {
+            fake.data = invalid
+            await rejects { _ = try await store.load() }
+        }
+        print("ElevenLabs Keychain tests passed")
+    }
+}
