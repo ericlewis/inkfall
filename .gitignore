@@ -3,6 +3,6 @@
 
 # Xcode creates a local workspace and a scheme for each SwiftPM product.
 /.swiftpm/xcode/package.xcworkspace/
-/.swiftpm/xcode/xcuserdata/
+xcuserdata/
 /.swiftpm/xcode/xcshareddata/xcschemes/*.xcscheme
 !/.swiftpm/xcode/xcshareddata/xcschemes/Inkfall App.xcscheme

@@ -10,6 +10,9 @@ capture in a prebuilt app. The v0.1.1 download is unchanged.
   **Inkfall App**. **⌘B** signs `.build/xcode/Inkfall.app` with the Inkfall
   icon and all five helpers. Quit any running copy before pressing **⌘R**.
   The Terminal build stays at `.build/Inkfall.app`.
+- The [native Xcode project](docs/distribution.md) supports Xcode Cloud
+  archives and Developer ID distribution. A local candidate with Voca
+  passed Apple notarization, ticket validation and Gatekeeper assessment.
 - The menu uses Swift Observation for voice selection, previews and connection
   status. Forgetting the ElevenLabs key switches active playback to macOS
   even if the picker closes during deletion.

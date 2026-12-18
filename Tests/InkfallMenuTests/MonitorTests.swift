@@ -1,5 +1,5 @@
 import Foundation
-@testable import InkfallMenu
+@testable import InkfallMenuKit
 import Testing
 
 private final class FakeApp: NSObject, RunningApplicationInfo {

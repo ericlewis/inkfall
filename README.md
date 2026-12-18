@@ -427,6 +427,10 @@ With standalone Command Line Tools, use `./run.sh --help` for the CLI and
 for build outputs, cloud adapter tests and debugger fixtures. For a new
 speech engine, start with [adapter discovery](docs/adapters.md#install-a-drop-in-adapter).
 
+For [Xcode Cloud and notarization](docs/distribution.md), use the native
+[Inkfall project](Xcode/Inkfall.xcodeproj). It archives the same menu and
+helpers as the Swift package.
+
 ## Acknowledgments
 
 Inkfall uses [LLDB](https://lldb.llvm.org/) to inspect incoming

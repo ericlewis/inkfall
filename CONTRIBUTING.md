@@ -68,6 +68,11 @@ xcodebuild -scheme "Inkfall App" -destination "platform=macOS,arch=arm64" test
 codesign --verify --deep --strict .build/xcode/Inkfall.app
 ```
 
+For Xcode Cloud or a Developer ID archive, follow the
+[distribution guide](docs/distribution.md). The native project links
+the local `InkfallMenuKit` product and uses the same launch code as the
+SwiftPM scheme. The menu builds above use local ad hoc signatures.
+
 ### Build from Terminal
 
 The menu app starts the CLI, which launches the capture and speech helpers.

@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import InkfallCore
-@testable import InkfallMenu
+@testable import InkfallMenuKit
 import SwiftUI
 import Testing
 import TestSupport

@@ -1,0 +1,104 @@
+# Archiving and notarizing Inkfall
+
+Use [Package.swift](../Package.swift) for development. Open
+[Inkfall.xcodeproj](../Xcode/Inkfall.xcodeproj) for Xcode Cloud and
+Developer ID archives. Both builds use the same SwiftPM menu module and
+[helper packaging script](../Xcode/embed-helpers.sh).
+
+## Xcode Cloud
+
+Apple [requires an app project for a Swift package](https://developer.apple.com/documentation/xcode/building-swift-packages-or-swift-playground-app-projects-with-xcode-cloud).
+Select the shared **Inkfall** scheme in the native project. The bundle ID
+is `com.ericlewis.inkfall`. The app uses automatic signing and targets
+Apple silicon Macs running macOS 27 or later.
+
+1. In the Report navigator, open Xcode Cloud. Use the Inkfall record in
+   App Store Connect and grant access to the Inkfall repository.
+2. Choose a macOS 27 environment with Xcode 27 and the **Inkfall** scheme.
+   Use the Archive action for macOS. Leave distribution off for a build check.
+3. [The post-clone script](../Xcode/ci_scripts/ci_post_clone.sh) runs
+   `swift test`. Check its log as well as the archive result.
+
+See Apple’s [account and repository requirements](https://developer.apple.com/documentation/xcode/setting-up-your-project-to-use-xcode-cloud)
+and [first workflow guide](https://developer.apple.com/documentation/xcode/configuring-your-first-xcode-cloud-workflow).
+A clean cloud checkout builds macOS speech and ElevenLabs. Optional Voca
+models stay out of Git. Build the downloadable app from a checkout with
+the models installed if you want to include them.
+
+## Build a Developer ID archive
+
+Use a Mac with full Xcode selected, a signed-in Apple Developer account
+and a valid **Developer ID Application** identity with its private key.
+Run from the repository root. If you distribute a fork, use your own team
+and bundle identifier.
+
+For a release with local voices, run [Voca setup](../adapters/voca/README.md#get-started)
+before archiving. Both the native project and the package scheme copy the
+installed player, its library, models and licenses. Neither downloads models
+during a build.
+
+```sh
+./adapters/voca/setup.sh
+./adapters/voca/test.sh
+swift test
+./adapters/cloud/test.sh
+```
+
+Set `TEAM_ID` to your Apple Developer Team ID. Choose a fresh destination
+for each candidate. Keep the archive until you have exported the notarized
+app. Xcode records the submission status in the archive.
+
+```sh
+out="$HOME/Downloads/Inkfall-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$out"
+archive="$out/Inkfall.xcarchive"
+xcodebuild -project Xcode/Inkfall.xcodeproj -scheme Inkfall \
+  -configuration Release -destination 'generic/platform=macOS' \
+  -archivePath "$archive" DEVELOPMENT_TEAM="${TEAM_ID:?Set TEAM_ID first}" \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" \
+  OTHER_CODE_SIGN_FLAGS=--timestamp archive
+codesign --verify --deep --strict "$archive/Products/Applications/Inkfall.app"
+```
+
+## Submit to Apple
+
+The next command sends the built app to Apple’s [notary service](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
+It uses your Xcode account and the [Developer ID export settings](../Xcode/DeveloperID.plist).
+It leaves GitHub releases untouched. Keep credentials and certificates off
+the command line and out of the repository.
+
+```sh
+xcodebuild -exportArchive -archivePath "$archive" \
+  -exportOptionsPlist Xcode/DeveloperID.plist -exportPath "$out/submission"
+```
+
+An upload confirmation means Apple received the app. When processing
+finishes, export the app with the stapled ticket. If Xcode still reports
+processing, retry only this export.
+
+```sh
+xcodebuild -exportNotarizedApp -archivePath "$archive" -exportPath "$out/accepted"
+```
+
+## Check the downloadable ZIP
+
+Package the exported app and verify a fresh extraction. Run these checks
+before attaching the ZIP and its checksum to a release.
+
+```sh
+cd "$out"
+ditto -c -k --sequesterRsrc --keepParent accepted/Inkfall.app Inkfall-macOS-arm64.zip
+shasum -a 256 Inkfall-macOS-arm64.zip > Inkfall-macOS-arm64.zip.sha256
+ditto -xk Inkfall-macOS-arm64.zip check
+app=check/Inkfall.app
+codesign --verify --deep --strict "$app"
+xcrun stapler validate "$app"
+spctl --assess --type execute --verbose=4 "$app"
+syspolicy_check distribution "$app"
+"$app/Contents/Helpers/inkfall" --list-engines
+```
+
+Expect Gatekeeper to report `Notarized Developer ID`. Check that the
+intended engines appear and run the [offline compatibility check](capture.md#check-a-build-without-attaching)
+with the bundled CLI. Notarization does not establish that live attachment,
+speech or interruption works on another Mac.

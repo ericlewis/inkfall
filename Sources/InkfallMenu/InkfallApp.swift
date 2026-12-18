@@ -1,10 +1,9 @@
 import SwiftUI
 
-@main
-struct InkfallApp: App {
+public struct InkfallApp: App {
     @State private var model: MenuModel
 
-    init() {
+    public init() {
         guard Bundle.main.bundleURL.pathExtension == "app" else {
             let message = "Choose the Inkfall App scheme in Xcode or run ./menu.sh to build the app with its helpers.\n"
             FileHandle.standardError.write(Data(message.utf8))
@@ -19,7 +18,7 @@ struct InkfallApp: App {
         return model.ready ? "waveform.circle.fill" : "waveform.circle"
     }
 
-    var body: some Scene {
+    public var body: some Scene {
         MenuBarExtra("Inkfall", systemImage: menuBarSymbol) {
             InkfallMenu(model: model)
         }

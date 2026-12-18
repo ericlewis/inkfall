@@ -82,21 +82,7 @@ if [[ ! -f $contents/Resources/Assets.car || ! -f $contents/Resources/Inkfall.ic
     printf 'Failed to compile menu/Inkfall.icon.\n' >&2
     exit 1
 fi
-for name in inkfall InkfallCapture InkfallWatchdog SaySpeaker ElevenLabsSpeaker; do
-    cp "$products/$name" "$contents/Helpers/"
-    /usr/bin/codesign --force --sign - "$contents/Helpers/$name"
-done
-# Only include explicitly installed engines. Keep libraries with their
-# executable and data in Resources. Never bundle samples or user files.
-if [[ -x .build/voca/speak ]]; then
-    mkdir -p "$contents"/{Helpers,Resources}/voca
-    for name in speak libonnxruntime.1.dylib; do
-        cp ".build/voca/$name" "$contents/Helpers/voca/"
-        /usr/bin/codesign --force --sign - "$contents/Helpers/voca/$name"
-    done
-    cp .build/voca/{tiny.onnx,micro.onnx,frontend.bundle.js} "$contents/Resources/voca/"
-    cp -R .build/voca/licenses "$contents/Resources/voca/"
-fi
+./Xcode/embed-helpers.sh "$products" "$contents"
 /usr/bin/codesign --force --sign - "$stage/Inkfall.app"
 /usr/bin/codesign --verify --deep --strict "$stage/Inkfall.app"
 

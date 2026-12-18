@@ -29,6 +29,18 @@ jobs:
           test -s .build/xcode/Inkfall.app/Contents/Resources/Assets.car
           test -s .build/xcode/Inkfall.app/Contents/Resources/Inkfall.icns
           .build/xcode/Inkfall.app/Contents/Helpers/inkfall --help
+      - name: Verify the Xcode Cloud archive without signing credentials
+        run: |
+          archive="$RUNNER_TEMP/Inkfall.xcarchive"
+          xcodebuild -quiet -project Xcode/Inkfall.xcodeproj -scheme Inkfall \
+            -destination "generic/platform=macOS" -archivePath "$archive" \
+            CODE_SIGNING_ALLOWED=NO archive
+          app="$archive/Products/Applications/Inkfall.app"
+          test -x "$app/Contents/MacOS/Inkfall"
+          for helper in inkfall InkfallCapture InkfallWatchdog SaySpeaker ElevenLabsSpeaker; do
+            test -x "$app/Contents/Helpers/$helper"
+          done
+          "$app/Contents/Helpers/inkfall" --help
       - name: Exercise the bundled adapters without audio or API calls
         run: |
           for voice in say elevenlabs; do

@@ -1,5 +1,5 @@
 import Foundation
-@testable import InkfallMenu
+@testable import InkfallMenuKit
 import Testing
 
 // No real API requests or audio output. A suspended download and saved

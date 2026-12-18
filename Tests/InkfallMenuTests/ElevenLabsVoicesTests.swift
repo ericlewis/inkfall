@@ -1,5 +1,5 @@
 import Foundation
-@testable import InkfallMenu
+@testable import InkfallMenuKit
 import Testing
 
 private let preview = URL(string: "https://storage.googleapis.com/eleven-public-prod/premade/voice.mp3?tag=server-private")!
