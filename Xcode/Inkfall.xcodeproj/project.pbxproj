@@ -158,15 +158,22 @@
 			inputFileListPaths = (
 			);
 			inputPaths = (
+				"$(SRCROOT)/embed-helpers.sh",
+				"$(INKFALL_PRODUCTS)/inkfall",
+				"$(INKFALL_PRODUCTS)/InkfallCapture",
+				"$(INKFALL_PRODUCTS)/InkfallWatchdog",
+				"$(INKFALL_PRODUCTS)/SaySpeaker",
+				"$(INKFALL_PRODUCTS)/ElevenLabsSpeaker",
 			);
 			name = "Embed Inkfall helpers";
 			outputFileListPaths = (
+				"$(SRCROOT)/HelperOutputs.xcfilelist",
 			);
 			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -eu\ncd \"$SRCROOT/..\"\n./Xcode/embed-helpers.sh \"$BUILT_PRODUCTS_DIR\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\"\n";
+			shellScript = "set -eu\ncd \"$SRCROOT/..\"\n./Xcode/embed-helpers.sh \"$INKFALL_PRODUCTS\" \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -199,6 +206,9 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ../menu/Info.plist;
+				INKFALL_PRODUCTS = "$(INKFALL_PRODUCTS_$(DEPLOYMENT_LOCATION))";
+				INKFALL_PRODUCTS_NO = "$(BUILT_PRODUCTS_DIR)";
+				INKFALL_PRODUCTS_YES = "$(UNINSTALLED_PRODUCTS_DIR)/$(PLATFORM_NAME)";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -350,6 +360,9 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = ../menu/Info.plist;
+				INKFALL_PRODUCTS = "$(INKFALL_PRODUCTS_$(DEPLOYMENT_LOCATION))";
+				INKFALL_PRODUCTS_NO = "$(BUILT_PRODUCTS_DIR)";
+				INKFALL_PRODUCTS_YES = "$(UNINSTALLED_PRODUCTS_DIR)/$(PLATFORM_NAME)";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",

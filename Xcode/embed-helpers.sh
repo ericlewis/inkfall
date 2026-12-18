@@ -16,9 +16,15 @@ if [[ ${EXPANDED_CODE_SIGN_IDENTITY_NAME:-} == "Developer ID Application:"* ]]; 
     sign+=(--timestamp)
 fi
 
+# install and codesign create temporary siblings. Only the finished file
+# belongs at the output path declared to the Xcode script sandbox.
+stage=$(mktemp -d)
+trap 'rm -r -- "$stage"' EXIT
 install_helper() {
-    /usr/bin/install -S -m 755 "$1" "$2"
-    "${sign[@]}" "$2"
+    local file="$stage/${2##*/}"
+    /usr/bin/install -S -m 755 "$1" "$file"
+    "${sign[@]}" "$file"
+    mv -f "$file" "$2"
 }
 
 for name in inkfall InkfallCapture InkfallWatchdog SaySpeaker ElevenLabsSpeaker; do
@@ -34,7 +40,13 @@ if [[ -x .build/voca/speak ]]; then
     done
     cp .build/voca/{tiny.onnx,micro.onnx,frontend.bundle.js} "$contents/Resources/voca/"
     cp -R .build/voca/licenses "$contents/Resources/voca/"
-elif [[ -d $contents/Helpers/voca || -d $contents/Resources/voca ]]; then
-    echo 'error: Voca was removed. Clean the Xcode build folder before rebuilding Inkfall.' >&2
-    exit 1
+else
+    # Xcode prepares the parent directories of declared outputs. Only
+    # empty directories are safe to remove from a build without Voca.
+    for dir in "$contents/Helpers/voca" "$contents/Resources/voca/licenses" "$contents/Resources/voca"; do
+        if [[ -d $dir ]] && ! rmdir "$dir"; then
+            echo 'error: Voca was removed. Clean the Xcode build folder before rebuilding Inkfall.' >&2
+            exit 1
+        fi
+    done
 fi

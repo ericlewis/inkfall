@@ -21,13 +21,15 @@ connects the project to Inkfall in App Store Connect.
 The [post-clone script](../Xcode/ci_scripts/ci_post_clone.sh) checks Swift
 formatting, builds release products, runs the Xcode and SwiftPM tests,
 verifies local app signatures and icons, inspects an unsigned archive, and
-tests speech using dry runs and simulated providers. It checks all three
-packages for unintended LLDB linkage outside `InkfallCapture`. A failure stops the
-build. Look for **Run ci_post_clone.sh script** in the action log.
+tests speech using dry runs and simulated providers. In all three app
+bundles, it checks that only `InkfallCapture` links LLDB and that the Voca
+files match the local installation, if present. A failure stops the build.
+Look for **Run ci_post_clone.sh script** in the action log.
 
-To reproduce the checks, use a fresh clone with full Xcode selected.
-The script formats files in place and fails on a diff, so keep local edits
-in a separate checkout.
+To reproduce the checks, select full Xcode and use a fresh clone outside
+the system temporary directory. A temporary checkout can mask Xcode script
+sandbox errors. The script formats files in place and fails on a diff, so
+keep local edits in a separate checkout.
 
 ```sh
 CI_PRIMARY_REPOSITORY_PATH="$PWD" ./Xcode/ci_scripts/ci_post_clone.sh
@@ -40,6 +42,17 @@ and [first workflow guide](https://developer.apple.com/documentation/xcode/confi
 A clean cloud checkout builds macOS speech and ElevenLabs. Optional Voca
 models stay out of Git. Build the downloadable app from a checkout with
 the models installed if you want to include them.
+
+### Changing the bundled helpers
+
+Keep **User Script Sandboxing** enabled. The **Embed Inkfall helpers**
+phase declares the script and five executables as inputs. During Archive,
+`INKFALL_PRODUCTS` points to the actual SwiftPM products because the usual
+build directory contains symlinks. When adding a helper, model or license,
+update [the output list](../Xcode/HelperOutputs.xcfilelist) alongside
+[the packaging script](../Xcode/embed-helpers.sh). If you remove Voca from
+a checkout, use **Product → Clean Build Folder** before rebuilding to keep
+old files out of the app.
 
 ## Build a Developer ID archive
 
