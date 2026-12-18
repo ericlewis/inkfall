@@ -18,7 +18,7 @@ struct ElevenLabsPicker: View {
 
     private var hasKey: Bool {
         let value = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        if value.isEmpty { return saved || model.cloud }
+        if value.isEmpty { return saved || model.hasActiveKey }
         return value.utf8.count <= 4096 && value.utf8.allSatisfy { (33...126).contains($0) }
     }
 
@@ -40,7 +40,7 @@ struct ElevenLabsPicker: View {
                 .disabled(load != nil)
             }
             HStack {
-                SecureField(saved ? "Using saved key" : model.cloud ? "Using current key" : "API key", text: $key)
+                SecureField(saved ? "Using saved key" : model.hasActiveKey ? "Using current key" : "API key", text: $key)
                     .onSubmit { if !manual && hasKey && load == nil { submit(.browse) } }
                     .onChange(of: key) {
                         cancelLoad()
@@ -183,6 +183,7 @@ struct ElevenLabsPicker: View {
                 try Task.checkCancellation()
                 if !entered.isEmpty && listKey == nil {
                     try await store.save(entered)
+                    model.didSaveKey(entered)
                     try Task.checkCancellation()
                     saved = true
                 }

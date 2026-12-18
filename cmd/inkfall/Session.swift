@@ -8,14 +8,17 @@ private struct Control: Decodable {
     var voice: String?
     var api_key: String?
     var barge_in: Bool?
+    var fallback_voice: String?
 
     var model: String?
     var speed: Double?
     var settings: [String: String]?
     var mode: String?
+    var revision: String?
 
     var selection: SpeechSelection? {
-        guard type == "configure", let tts, let engine = SpeechEngine.named(tts), let voice else { return nil }
+        guard type == "configure", let tts, let engine = SpeechEngine.named(tts),
+              revision == engine.revision, let voice else { return nil }
         if engine.requiresKey {
             guard let api_key, !api_key.isEmpty, api_key.utf8.count <= 4096,
                   api_key.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
@@ -58,6 +61,8 @@ final class Session {
     private let tools = Tools()
     private var options: Options
     private var key = ""
+    private var fallback: SpeechSelection?
+    private var reportFallback = false
     private var bargeIn = true
     private var muted = false
     private var listening = false
@@ -128,15 +133,42 @@ final class Session {
         process.standardInput = pipe
         speaker = try Child(process) { child in
             guard self.speaker?.process === child else { return }
-            self.speaker = nil
-            if self.options.service || child.terminationStatus != 0 {
-                self.shutdown(child.terminationStatus == 0 ? 1 : child.terminationStatus)
+            if self.options.service {
+                self.playerFailed()
+                self.status()
+            } else if child.terminationStatus != 0 {
+                self.shutdown(child.terminationStatus)
             } else {
+                self.speaker = nil
                 self.speechExit = child.terminationStatus
                 self.finishCLI()
             }
         }
         if options.service { input = pipe.fileHandleForWriting }
+    }
+
+    private func startMenuSpeaker() throws {
+        do { try startSpeaker() }
+        catch let error as Failure where options.selection?.engine.directory != nil {
+            // A changed or missing drop-in invalidates the menu's selection.
+            throw error
+        } catch {
+            playerFailed()
+        }
+    }
+
+    private func playerFailed() {
+        stopSpeaker()
+        guard let fallback else { return shutdown(1, failure: "player_error") }
+        // Consume the fallback before launch. Pending writes belong to the old
+        // pipe and are never retried against the replacement.
+        self.fallback = nil
+        options.selection = fallback
+        options.mode = "complete"
+        key = ""
+        do { try startSpeaker() }
+        catch { return shutdown(1, failure: "player_error") }
+        reportFallback = true
     }
 
     private func control(_ data: Data) throws {
@@ -150,16 +182,23 @@ final class Session {
         guard let selection = c.selection, let barge = c.barge_in else {
             throw Failure("Invalid menu settings.")
         }
-        bargeIn = barge && selection.engine.supportsBargeIn
+        fallback = try c.fallback_voice.map { voice in
+            guard let local = SpeechEngine.say.select(voice: voice) else {
+                throw Failure("Invalid fallback voice.")
+            }
+            return local
+        }
+        bargeIn = barge
         let mode = c.mode ?? "complete"
         // Toggling barge-in only gates future request events. Don't restart
         // either process or discard the queue when that setting changes.
         if options.selection != selection || options.mode != mode || key != (c.api_key ?? "") {
             stopSpeaker()
+            reportFallback = false
             options.selection = selection
             options.mode = mode
             key = c.api_key ?? ""
-            if !muted { try startSpeaker() }
+            if !muted { try startMenuSpeaker() }
         }
         if capture == nil { try startCapture(Pipe()) }
         status()
@@ -171,11 +210,11 @@ final class Session {
         let event = try JSONDecoder().decode(Event.self, from: line)
         if event.type == "request_started" {
             if muted {
-                try startSpeaker()
+                try startMenuSpeaker()
                 muted = false
                 status()
             }
-            if !bargeIn { return }
+            if !bargeIn || options.selection?.engine.supportsBargeIn != true { return }
         }
         guard !muted, let input else { return }
         guard slots.wait(timeout: .now()) == .success else { throw Failure("Speech queue full.") }
@@ -185,7 +224,9 @@ final class Session {
             do { try input.write(contentsOf: line + Data([10])) }
             catch {
                 DispatchQueue.main.async {
-                    if self.input === input { self.shutdown(1) }
+                    guard self.input === input else { return }
+                    self.playerFailed()
+                    self.status()
                 }
             }
         }
@@ -221,7 +262,8 @@ final class Session {
 
     private func status() {
         guard listening else { return }
-        let state = muted ? "muted" : "listening"
+        let state = reportFallback ? "fallback" : (muted ? "muted" : "listening")
+        reportFallback = false
         do { try FileHandle.standardOutput.write(contentsOf: Data("{\"state\":\"\(state)\"}\n".utf8)) }
         catch { shutdown(0) }
     }
@@ -233,13 +275,13 @@ final class Session {
         process.stop(grace: 1, includeChildren: true)
     }
 
-    private func shutdown(_ code: Int32) {
+    private func shutdown(_ code: Int32, failure: String = "error") {
         guard !stopping else { return }
         stopping = true
         stopSpeaker()
         capture?.stop(grace: 6)
         if options.service, code != 0 {
-            try? FileHandle.standardOutput.write(contentsOf: Data("{\"state\":\"error\"}\n".utf8))
+            try? FileHandle.standardOutput.write(contentsOf: Data("{\"state\":\"\(failure)\"}\n".utf8))
         }
         exit(code)
     }

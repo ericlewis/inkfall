@@ -38,6 +38,11 @@ struct InkfallMenu: View {
     private var settings: some View {
         VStack(alignment: .leading, spacing: 0) {
             row("speaker.wave.2", "Voice", model.selectedEngine) { voices }
+            Divider().padding(.leading, 36)
+            row("speaker.wave.1", "Fallback voice", model.usingFallback ? "In use now" : "If playback fails") {
+                fallbackVoices
+            }
+            .help("Use a macOS voice when the preferred player fails. Reconnect to retry the preferred player.")
             if let range = model.selection.engine.speedRange {
                 Divider().padding(.leading, 36)
                 row("speedometer", "Speed", "Speaking rate") { ratePicker(range) }
@@ -49,7 +54,7 @@ struct InkfallMenu: View {
                 row("slider.horizontal.3", "Options", detail) { adapterOptions }
             }
             Divider().padding(.leading, 36)
-            let barge = model.selection.engine.supportsBargeIn
+            let barge = model.usingFallback || model.selection.engine.supportsBargeIn
             row("waveform.badge.minus", "Barge-in", barge ? "Stop speech on a new request" : "Unavailable for this voice") {
                 Toggle("Barge-in", isOn: barge ? $model.bargeIn : .constant(false))
                     .labelsHidden().disabled(!barge)
@@ -59,6 +64,14 @@ struct InkfallMenu: View {
                 Toggle("Auto-connect", isOn: $model.autoConnect)
                     .labelsHidden()
                     .help("Also connect if one Skydive instance is already open.")
+            }
+            Divider().padding(.leading, 36)
+            row("bell", "Notifications", "Errors and voice fallback") {
+                Toggle("Notifications", isOn: Binding(
+                    get: { model.alertsEnabled },
+                    set: { enabled in Task { await model.setAlertsEnabled(enabled) } }
+                ))
+                .labelsHidden().disabled(model.requestingAlerts)
             }
             if !model.active {
                 Label("Live capture uses LLDB and can pause or freeze Skydive.", systemImage: "exclamationmark.triangle")
@@ -98,7 +111,7 @@ struct InkfallMenu: View {
                 Text(title).font(header ? .system(size: 16, weight: .semibold) : .body.weight(.medium))
                 HStack(spacing: 5) {
                     if header {
-                        Circle().fill(model.ready ? model.muted ? Color.orange : .green : .secondary)
+                        Circle().fill(model.ready ? model.muted || model.usingFallback ? Color.orange : .green : .secondary)
                             .frame(width: 6, height: 6)
                     }
                     Text(detail).foregroundStyle(.secondary).font(.caption)
@@ -171,24 +184,50 @@ struct InkfallMenu: View {
         }
     }
 
-    private var voices: some View {
+    @ViewBuilder private func macVoices(fallback: Bool) -> some View {
         let groups = Dictionary(grouping: model.voices) { voice in
             let language = String(voice.locale.prefix(while: { $0 != "_" && $0 != "-" }))
             return Locale.current.localizedString(forLanguageCode: language)?.capitalized ?? language
         }
-        return Menu {
-            Button("System Default") { selectLocal("") }
-            Menu("Mac Voices") {
-                ForEach(groups.keys.sorted(), id: \.self) { language in
-                    Menu(language) {
-                        ForEach(groups[language] ?? []) { voice in
-                            Button { selectLocal(voice.name) } label: {
-                                voiceLabel("\(voice.name) · \(voice.locale)", engine: .say, voice: voice.name)
-                            }
+        ForEach(groups.keys.sorted(), id: \.self) { language in
+            Menu(language) {
+                ForEach(groups[language] ?? []) { voice in
+                    Button {
+                        if fallback { model.setFallback(voice.name) }
+                        else { selectLocal(voice.name) }
+                    } label: {
+                        let title = "\(voice.name) · \(voice.locale)"
+                        if fallback {
+                            if model.fallbackVoice == voice.name { Label(title, systemImage: "checkmark") }
+                            else { Text(title) }
+                        } else {
+                            voiceLabel(title, engine: .say, voice: voice.name)
                         }
                     }
                 }
             }
+        }
+    }
+
+    private var fallbackVoices: some View {
+        Menu {
+            Button("Off") { model.setFallback(nil) }
+            Button("System Default") { model.setFallback("") }
+            Divider()
+            macVoices(fallback: true)
+        } label: {
+            Text(model.fallbackVoice.map { $0.isEmpty ? "System Default" : $0 } ?? "Off")
+                .lineLimit(1).truncationMode(.middle)
+        }
+        .accessibilityLabel("Fallback voice")
+        .controlSize(.regular)
+        .frame(maxWidth: 162, alignment: .trailing)
+    }
+
+    private var voices: some View {
+        Menu {
+            Button("System Default") { selectLocal("") }
+            Menu("Mac Voices") { macVoices(fallback: false) }
             let local = model.localEngines.filter { $0.directory == nil }
             if !local.isEmpty {
                 Section("Local Models") {

@@ -47,6 +47,7 @@ TEST_BINS = $(addprefix $(BUILD)/,$(TESTS))
 $(TEST_BINS): $(BUILD)/%: tests/%.swift Makefile
 	$(call compile,-warnings-as-errors)
 $(BUILD)/AdapterTests: $(ENGINES)
+$(BUILD)/LauncherTests: $(ENGINES)
 $(BUILD)/DiscoveryTests: capture/Discovery.swift capture/Verification.swift
 $(BUILD)/EventTests $(BUILD)/SentenceStudyTests: capture/Events.swift capture/Trace.swift capture/SentenceStudy.swift
 $(BUILD)/SayTests: adapters/say/SayStream.swift
@@ -54,7 +55,7 @@ $(BUILD)/VoiceTests: menu/LocalVoice.swift
 $(BUILD)/MonitorTests: menu/SkydiveMonitor.swift
 $(BUILD)/ElevenLabsVoicesTests: menu/ElevenLabsVoices.swift
 $(BUILD)/ElevenLabsKeychainTests: menu/ElevenLabsKeychain.swift
-$(BUILD)/MenuTests: menu/MenuModel.swift menu/ElevenLabsVoices.swift $(ENGINES)
+$(BUILD)/MenuTests: menu/MenuModel.swift menu/ElevenLabsVoices.swift menu/ElevenLabsKeychain.swift $(ENGINES)
 $(BUILD)/WatchdogTests: watchdog/StallWatch.swift
 $(BUILD)/MockElevenLabs: tests/mock_elevenlabs.swift adapters/elevenlabs/ElevenLabsStream.swift Makefile
 	$(call compile,-warnings-as-errors)

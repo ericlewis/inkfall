@@ -25,8 +25,40 @@ enum AdapterTests {
         precondition(engine.id == "sample" && engine.select()?.arguments == [])
         precondition(engine.select(dryRun: true) == nil && engine.select(voice: "x") == nil)
         precondition(engine.select(settings: ["unknown": "yes"]) == nil)
+        precondition(SpeechEngine.builtIns.allSatisfy { $0.revision == nil })
+        precondition(engine.revision?.count == 64 && AdapterCatalog.installed("sample", in: root) == engine)
+
+        // The exact manifest bytes count even when both parse identically.
+        let reformatted = try detected(minimal + "\n").first!
+        precondition(reformatted.manifest == engine.manifest && reformatted.revision != engine.revision)
+        let restored = try detected(minimal)
+        precondition(restored == [engine])
+
+        // Move the whole directory to keep the helper's inode and timestamps intact.
+        let alternate = root.appendingPathComponent(".alternate")
+        let moved = alternate.appendingPathComponent("sample")
+        try fm.createDirectory(at: alternate, withIntermediateDirectories: false)
+        try fm.moveItem(at: dir, to: moved)
+        let elsewhere = AdapterCatalog.installed("sample", in: alternate)!
+        precondition(elsewhere.revision != engine.revision)
+        try fm.moveItem(at: moved, to: dir)
+        precondition(AdapterCatalog.installed("sample", in: root) == engine)
+
+        // The entry point can change without any change to its name or manifest.
+        let replacement = Data("#!/bin/sh\nexit 1\n".utf8)
+        try replacement.write(to: binary, options: .atomic)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        let replaced = AdapterCatalog.installed("sample", in: root)!
+        precondition(replaced != engine && replaced.manifest == engine.manifest)
+        let file = try FileHandle(forWritingTo: binary)
+        try file.write(contentsOf: Data("#!/bin/sh\nexit 2\n".utf8))
+        try file.close()
+        let edited = AdapterCatalog.installed("sample", in: root)!
+        precondition(edited.revision != replaced.revision)
+
         let broken = [
             #"{"version":1,"id":"sample","name":"X","command":"other"}"#,
+            #"{"version":1,"id":"sample","name":"X","revision":"forged"}"#,
             "invalid", String(repeating: " ", count: 140_000) + minimal,
             minimal.replacingOccurrences(of: ":1", with: ":2"),
             minimal.replacingOccurrences(of: "sample", with: "another"),

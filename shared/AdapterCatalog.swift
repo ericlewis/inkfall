@@ -1,3 +1,5 @@
+import CryptoKit
+import Darwin
 import Foundation
 
 // Data only. A manifest cannot specify executable paths, environment variables,
@@ -39,7 +41,7 @@ struct AdapterManifest: Codable, Equatable {
             }
     }
 
-    func engine(at directory: URL) -> SpeechEngine? {
+    func engine(at directory: URL, revision: String) -> SpeechEngine? {
         let settings = options ?? []
         let flags = features ?? []
         guard version == 1, id == directory.lastPathComponent, Self.validID(id), validLabel(name),
@@ -56,7 +58,7 @@ struct AdapterManifest: Codable, Equatable {
         return SpeechEngine(id: id, name: name, helper: "speak", models: models ?? [], voices: voices ?? [],
                             speedRange: speed.map { $0.min...$0.max }, supportsChunks: flags.contains("stream"),
                             supportsBargeIn: flags.contains("barge-in"), supportsDryRun: flags.contains("dry-run"),
-                            options: settings, directory: directory)
+                            options: settings, directory: directory, revision: revision)
     }
 }
 
@@ -75,6 +77,18 @@ enum AdapterCatalog {
         return attributes?[.type] as? FileAttributeType == kind
     }
 
+    // Identify the selected installation without reading or executing the player.
+    // This detects replacement and in-place edits. It is not a code signature.
+    private static func revision(directory: URL, manifest: Data, executable: stat) -> String {
+        let path = directory.resolvingSymlinksInPath().path
+        let changed = executable.st_ctimespec
+        let identity = "\(executable.st_dev):\(executable.st_ino):\(executable.st_size):\(changed.tv_sec):\(changed.tv_nsec)"
+        var digest = SHA256()
+        digest.update(data: Data("\(path)\0\(identity)\0".utf8))
+        digest.update(data: manifest)
+        return digest.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
     static func installed(_ id: String, in root: URL = root) -> SpeechEngine? {
         guard AdapterManifest.validID(id), id != "none",
               !SpeechEngine.builtIns.contains(where: { $0.id == id }),
@@ -82,15 +96,17 @@ enum AdapterCatalog {
         let directory = root.appendingPathComponent(id, isDirectory: true)
         let manifest = directory.appendingPathComponent("adapter.json")
         let helper = directory.appendingPathComponent("speak")
+        var executable = stat()
         guard isKind(directory, .typeDirectory), isKind(manifest, .typeRegular),
-              isKind(helper, .typeRegular), FileManager.default.isExecutableFile(atPath: helper.path),
+              lstat(helper.path, &executable) == 0, executable.st_mode & S_IFMT == S_IFREG,
+              FileManager.default.isExecutableFile(atPath: helper.path),
               let bytes = (try? manifest.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
-              bytes <= 128 * 1024, let data = try? Data(contentsOf: manifest),
+              bytes <= 128 * 1024, let data = try? Data(contentsOf: manifest), data.count <= 128 * 1024,
               let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               Set(fields.keys).isSubset(of: ["version", "id", "name", "models", "voices", "options", "speed", "features"]),
               let record = try? JSONDecoder().decode(AdapterManifest.self, from: data),
               record.id == id else { return nil }
-        return record.engine(at: directory)
+        return record.engine(at: directory, revision: revision(directory: directory, manifest: data, executable: executable))
     }
 
     static func discover(in root: URL = root, report: (String) -> Void = { _ in }) -> [SpeechEngine] {

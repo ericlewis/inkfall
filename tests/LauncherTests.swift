@@ -25,6 +25,7 @@ private func fixture(_ helper: String) throws {
     let root = URL(fileURLWithPath: env["TEST_DIRECTORY"]!)
     let args = Array(CommandLine.arguments.dropFirst())
     let service = env["TEST_SERVICE"] != nil
+    let fault = env["TEST_FAULT"]
     let cloud = helper == "ElevenLabsSpeaker" && !args.contains("--dry-run")
     precondition(env["ELEVENLABS_API_KEY"] == (cloud ? "private-key" : nil))
     func record(_ name: String, _ body: String = "") throws {
@@ -40,6 +41,7 @@ private func fixture(_ helper: String) throws {
         try record("calls")
         if service {
             precondition(args == ["--unsafe-live", "--pid", "42"])
+            if fault == "capture" { exit(19) }
             let fd = open(root.appendingPathComponent("events").path, O_RDONLY)
             precondition(fd >= 0 && dup2(fd, STDIN_FILENO) == STDIN_FILENO)
             close(fd)
@@ -53,7 +55,17 @@ private func fixture(_ helper: String) throws {
     }
     if service {
         try record("calls")
-        while let line = readLine() { try record("spoken", line) }
+        if cloud && fault == "pipe" {
+            close(STDIN_FILENO)
+            try record("spoken", "closed")
+            sleep(8) // The service must detect a broken pipe before child exit.
+            exit(8)
+        }
+        while let line = readLine() {
+            try record("spoken", line)
+            if cloud && fault == "cloud" { exit(0) }
+            if fault == "both" { exit(9) }
+        }
     } else if env["TEST_IDLE"] != nil {
         precondition(readLine() == String(demo.dropLast()))
         exit(7)
@@ -127,6 +139,14 @@ private func installAdapter(_ root: URL) throws -> URL {
     try Data(program.utf8).write(to: executable)
     try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
     return directory
+}
+
+private func adapterControl(_ directory: URL, fallback: Bool = false) throws -> String {
+    let engine = AdapterCatalog.installed("sample", in: directory.deletingLastPathComponent())!
+    var command: [String: Any] = ["type": "configure", "tts": "sample", "voice": "lee",
+                                  "barge_in": true, "settings": ["tone": "soft"], "revision": engine.revision!]
+    if fallback { command["fallback_voice"] = "" }
+    return String(decoding: try JSONSerialization.data(withJSONObject: command), as: UTF8.self)
 }
 
 private func checkLauncher(_ root: URL) throws {
@@ -305,7 +325,7 @@ private final class Menu {
     let events: FileHandle
     let receipts: Lines
 
-    init(_ checkout: URL) throws {
+    init(_ checkout: URL, fault: String = "") throws {
         root = checkout.appendingPathComponent(UUID().uuidString)
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         try Data().write(to: root.appendingPathComponent("calls"))
@@ -314,7 +334,8 @@ private final class Menu {
         // Helpers sit beside the copied CLI, but this case has its own pipes.
         try files.createSymbolicLink(at: root.appendingPathComponent(".build"),
                                      withDestinationURL: checkout.appendingPathComponent(".build"))
-        child = try Child(root, ["--unsafe-live", "--service", "--pid", "42"], ["TEST_SERVICE": "1"])
+        child = try Child(root, ["--unsafe-live", "--service", "--pid", "42"],
+                          ["TEST_SERVICE": "1", "TEST_FAULT": fault])
         status = Lines(child.output.fileHandleForReading)
     }
 
@@ -342,6 +363,13 @@ private final class Menu {
         return record
     }
 
+    func expectFailure(_ state: String = "player_error", code: Int32 = 1) throws {
+        try expect(state)
+        child.wait(code)
+        let remaining = status.handle.readDataToEndOfFile()
+        precondition(status.pending.isEmpty && remaining.isEmpty)
+    }
+
     func end(_ how: String = "eof") throws {
         switch how {
         case "status":
@@ -364,6 +392,74 @@ private final class Menu {
             precondition(kill(child.pid, 0) == -1 && errno == ESRCH, "Menu left a helper running")
         }
     }
+}
+
+private func checkFallback(_ checkout: URL) throws {
+    let primary = #"{"type":"configure","tts":"elevenlabs","voice":"demo","api_key":"private-key","barge_in":true}"#
+    let enabled = #"{"type":"configure","tts":"elevenlabs","voice":"demo","api_key":"private-key","barge_in":false,"fallback_voice":"Test Voice"}"#
+    let local = #"{"type":"configure","tts":"say","voice":"Test Voice","barge_in":false}"#
+    let old = #"{"type":"assistant_response","id":"a","text":"old"}"#
+    let fresh = #"{"type":"assistant_response","id":"b","text":"fresh"}"#
+
+    // A valid selection with an unavailable interpreter fails at process launch.
+    // Report the fallback once the capture helper reports that it is listening.
+    let initial = try Menu(checkout)
+    let directory = try installAdapter(initial.root)
+    let executable = directory.appendingPathComponent("speak")
+    try Data("#!/nonexistent/inkfall-test-interpreter\n".utf8).write(to: executable)
+    try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+    try initial.control(adapterControl(directory, fallback: true), state: "fallback")
+    try initial.control(config)
+    try initial.send(request)
+    try initial.received(request).check("SaySpeaker", ["--mode", "complete"], request)
+    try initial.end()
+
+    // Exiting successfully with the pipe still open is unexpected too.
+    // The replacement never receives a prior line, stale key or disabled interrupt.
+    for fault in ["cloud", "pipe"] {
+        let menu = try Menu(checkout, fault: fault)
+        try menu.control(primary)
+        try menu.control(enabled)
+        if fault == "pipe" { _ = try menu.received("closed") }
+        try menu.send(old)
+        if fault == "cloud" { _ = try menu.received(old) }
+        try menu.expect("fallback")
+        try menu.send(request, fresh)
+        let fallback = try menu.received(fresh)
+        fallback.check("SaySpeaker", ["--mode", "complete", "--voice", "Test Voice"], fresh)
+        try menu.control(local)
+        try menu.send(request, fresh)
+        let acknowledged = try menu.received(fresh)
+        precondition(fallback.pid == acknowledged.pid)
+        try menu.control(#"{"type":"stop_speaking"}"#, state: "muted")
+        try menu.send(old, request, fresh)
+        try menu.expect("listening")
+        let resumed = try menu.received(fresh)
+        resumed.check("SaySpeaker", fallback.args, fresh)
+        precondition(resumed.pid != fallback.pid)
+        try menu.end()
+        let children = try calls(menu.root)
+        precondition(children.filter { $0.helper == "ElevenLabsSpeaker" }.count == 1)
+    }
+
+    let disabled = try Menu(checkout, fault: "both")
+    try disabled.control(primary)
+    try disabled.send(old)
+    try disabled.expectFailure()
+    let twice = try Menu(checkout, fault: "both")
+    try twice.control(enabled)
+    try twice.send(old)
+    try twice.expect("fallback")
+    try twice.send(fresh)
+    try twice.expectFailure()
+    let attempts = try calls(twice.root)
+    precondition(attempts.filter { $0.helper == "SaySpeaker" }.count == 1)
+
+    let capture = try Menu(checkout, fault: "capture")
+    try capture.sendControl(enabled)
+    try capture.expectFailure("error", code: 19)
+    let children = try calls(capture.root)
+    precondition(!children.contains { $0.helper == "SaySpeaker" })
 }
 
 private func checkMenu(_ checkout: URL) throws {
@@ -389,6 +485,8 @@ private func checkMenu(_ checkout: URL) throws {
         #"{"type":"configure","tts":"voca","voice":"am6","model":"other","barge_in":true}"#,
         #"{"type":"configure","tts":"voca","voice":"am6","barge_in":true,"api_key":"private-key"}"#,
         #"{"type":"configure","tts":"say","voice":"","model":"tiny","barge_in":true}"#,
+        #"{"type":"configure","tts":"say","voice":"","revision":"forged","barge_in":true}"#,
+        #"{"type":"configure","tts":"say","voice":"","fallback_voice":"--invalid","barge_in":true}"#,
         #"{"type":"configure","tts":"../../other","voice":"","barge_in":true}"#
     ] {
         let rejected = try Menu(checkout)
@@ -398,12 +496,44 @@ private func checkMenu(_ checkout: URL) throws {
         precondition(records.isEmpty)
     }
 
+    // Neither a missing revision nor one issued for another installation can
+    // start a player or attach the capture helper.
+    let original = try installAdapter(checkout)
+    let stale = try adapterControl(original)
+    for control in [
+        #"{"type":"configure","tts":"sample","voice":"lee","barge_in":true}"#,
+        stale
+    ] {
+        let rejected = try Menu(checkout)
+        let directory = try installAdapter(rejected.root)
+        try rejected.control(control, state: "error")
+        rejected.child.wait(1)
+        let records = try calls(rejected.root)
+        precondition(records.isEmpty && !files.fileExists(atPath: directory.appendingPathComponent("started").path))
+    }
+
+    // Muting delays the next launch. Replace only the program in the interim
+    // and confirm that unmuting revalidates the already accepted selection.
+    let muted = try Menu(checkout)
+    let directory = try installAdapter(muted.root)
+    try muted.control(config)
+    try muted.control(#"{"type":"stop_speaking"}"#, state: "muted")
+    try muted.control(adapterControl(directory, fallback: true), state: "muted")
+    let executable = directory.appendingPathComponent("speak")
+    let bytes = try Data(contentsOf: executable)
+    try bytes.write(to: executable, options: .atomic)
+    try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+    try muted.send(request)
+    try muted.expect("error")
+    muted.child.wait(1)
+    precondition(!files.fileExists(atPath: directory.appendingPathComponent("started").path))
+
     // Install while connected. A new selection must reach the same capture
     // session, and a verbose adapter must not corrupt the status channel.
     let dynamic = try Menu(checkout)
     try dynamic.control(config)
     let plugin = try installAdapter(dynamic.root)
-    try dynamic.control(#"{"type":"configure","tts":"sample","voice":"lee","barge_in":true,"settings":{"tone":"soft"}}"#)
+    try dynamic.control(adapterControl(plugin))
     let receipt = plugin.appendingPathComponent("started")
     for _ in 0..<100 where !files.fileExists(atPath: receipt.path) { usleep(10_000) }
     try dynamic.send(line(6))
@@ -479,6 +609,7 @@ enum LauncherTests {
         }
         try checkLauncher(root)
         try checkMenu(root)
+        try checkFallback(root)
         print("Launcher and menu service tests passed")
     }
 }

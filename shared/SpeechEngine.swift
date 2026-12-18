@@ -24,6 +24,7 @@ struct SpeechEngine: Identifiable, Equatable {
     var supportsDryRun = true
     var options: [AdapterManifest.Option] = []
     var directory: URL?
+    var revision: String?
 
     var manifest: AdapterManifest {
         var features = [String]()
