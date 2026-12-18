@@ -12,12 +12,27 @@ Select the shared **Inkfall** scheme in the native project. The bundle ID
 is `com.ericlewis.inkfall`. The app uses automatic signing and targets
 Apple silicon Macs running macOS 27 or later.
 
-1. In the Report navigator, open Xcode Cloud. Use the Inkfall record in
-   App Store Connect and grant access to the Inkfall repository.
-2. Choose a macOS 27 environment with Xcode 27 and the **Inkfall** scheme.
-   Use the Archive action for macOS. Leave distribution off for a build check.
-3. [The post-clone script](../Xcode/ci_scripts/ci_post_clone.sh) runs
-   `swift test`. Check its log as well as the archive result.
+In Xcode’s Report navigator, choose **Cloud → Inkfall → Default → main**.
+The workflow builds the **Inkfall** scheme for macOS after pushes to
+`main`. You can also start a build manually. The
+[shared product metadata](../Xcode/Inkfall.xcodeproj/xcshareddata/xcodecloud/manifest.json)
+connects the project to Inkfall in App Store Connect.
+
+The [post-clone script](../Xcode/ci_scripts/ci_post_clone.sh) checks Swift
+formatting, builds release products, runs the Xcode and SwiftPM tests,
+verifies local app signatures and icons, inspects an unsigned archive, and
+tests speech using dry runs and simulated providers. A failure stops the
+build. Look for **Run ci_post_clone.sh script** in the action log.
+
+To reproduce the checks, use a fresh clone with full Xcode selected.
+The script formats files in place and fails on a diff, so keep local edits
+in a separate checkout.
+
+```sh
+CI_PRIMARY_REPOSITORY_PATH="$PWD" ./Xcode/ci_scripts/ci_post_clone.sh
+```
+
+The workflow doesn’t submit to Apple’s notary service or publish a release.
 
 See Apple’s [account and repository requirements](https://developer.apple.com/documentation/xcode/setting-up-your-project-to-use-xcode-cloud)
 and [first workflow guide](https://developer.apple.com/documentation/xcode/configuring-your-first-xcode-cloud-workflow).

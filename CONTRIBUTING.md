@@ -108,9 +108,10 @@ models and their player.
 
 The cloud tests use `jq`, disposable adapter profiles and simulated network
 responses. They need no accounts, Keychain access or provider keys. The
-[macOS workflow](.github/workflows/macos.yml) also tests the Xcode scheme
-and verifies both app signatures on pull requests to `main` or by manual
-dispatch.
+[Xcode Cloud checks](Xcode/ci_scripts/ci_post_clone.sh) also test the
+shared scheme, verify both app signatures and icons, exercise the bundled
+voices without playback, and inspect an unsigned archive. See the
+[distribution guide](docs/distribution.md#xcode-cloud) to run them locally.
 
 To verify standalone support on a Mac with both installations, use a
 fresh checkout. These commands leave the system selection unchanged.
@@ -143,7 +144,7 @@ tests and adapters in place. The command uses the selected toolchain’s
 only the changes you intend to include. Builds and Git hooks leave source
 files alone.
 
-CI runs the same command in a clean checkout and fails on a diff. To
+Xcode Cloud runs the same command in a clean checkout and fails on a diff. To
 reproduce that check locally, start with a clean working tree.
 
 ```sh

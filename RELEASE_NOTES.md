@@ -17,7 +17,8 @@ capture in a prebuilt app. The v0.1.1 download is unchanged.
   status. Forgetting the ElevenLabs key switches active playback to macOS
   even if the picker closes during deletion.
 - [`swift package format`](CONTRIBUTING.md#format-swift) formats the project
-  on demand. GitHub Actions checks the result on pull requests.
+  on demand. Xcode Cloud checks formatting, tests, packaging and archive
+  contents before building the native app.
 - SwiftPM replaces Make. **⌘U** and `swift test` with Xcode selected run all
   five package test targets. Standalone tools run the four non-menu targets.
   [LLDB fixtures](docs/capture.md#verification) run separately against
