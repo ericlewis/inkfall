@@ -18,7 +18,8 @@ class RealtimeSpeakerTests(unittest.TestCase):
         cls.directory = tempfile.TemporaryDirectory(prefix="inkfall-realtime-")
         cls.binary = Path(cls.directory.name) / "RealtimeSpeaker"
         subprocess.run(
-            ["xcrun", "swiftc", "-parse-as-library", "-O", str(SOURCE), "-o", str(cls.binary)],
+            ["xcrun", "swiftc", "-parse-as-library", "-O", str(SOURCE.parent.parent / "PCMPlayer.swift"),
+             str(SOURCE), "-o", str(cls.binary)],
             check=True,
             capture_output=True,
             text=True,

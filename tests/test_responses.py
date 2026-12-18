@@ -12,9 +12,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from inkfall import ResponseAssembler
-from speak import SpeechInput, SpeechQueue
+from adapters.say.speak import SpeechInput, SpeechQueue
 import inkfall as capture
-import speak as speaker
+from adapters.say import speak as speaker
 
 
 def update(command_id, op, **fields):
