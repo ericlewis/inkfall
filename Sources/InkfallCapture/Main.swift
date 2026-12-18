@@ -1,4 +1,6 @@
 import Foundation
+import InkfallCaptureCore
+import InkfallCaptureLLDB
 
 @main
 enum InkfallCapture {

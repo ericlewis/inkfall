@@ -1,4 +1,5 @@
 import Foundation
+import InkfallCaptureCore
 import LLDBPublic
 
 // Used by the same debugger thread as the WebRTC tap. Breakpoint changes
@@ -61,21 +62,21 @@ final class OrbMeter {
         }
     }
 
-    func observe(_ id: UInt64, on thread: inout lldb.SBThread, at now: UInt64) {
+    func observe(_ id: UInt64, on thread: inout lldb.SBThread, at nanos: UInt64) {
         guard !failed, !changedPlayback, window.active,
               id == update.GetID() || id == store.GetID() else { return }
         // Bound overhead even if a future build updates its material every frame.
-        recent.removeAll { now - $0 >= 1_000_000_000 }
+        recent.removeAll { nanos - $0 >= 1_000_000_000 }
         guard recent.count < 20, hits == 0 else { failed = true; return }
-        recent.append(now)
+        recent.append(nanos)
         hits += 1
         var frame = thread.GetFrameAtIndex(0)
-        let tid = thread.GetThreadID()
+        let currentThreadID = thread.GetThreadID()
         if id == update.GetID(), frame.GetPC() == updatePC, threadID == nil {
-            threadID = tid
+            threadID = currentThreadID
             sampleNext = true
         } else if id == store.GetID(), frame.GetPC() == storePC,
-                  threadID == nil || threadID == tid {
+                  threadID == nil || threadID == currentThreadID {
             var value = frame.FindRegister("x8")
             let flag = value.GetValueAsUnsigned(.max)
             guard flag <= 1 else { failed = true; return }
@@ -87,14 +88,14 @@ final class OrbMeter {
         }
     }
 
-    func advance(at now: UInt64) -> UInt64? {
+    func advance(at nanos: UInt64) -> UInt64? {
         defer { hits = 0; bit = nil }
         observation = nil
         var result: UInt64?
         if let bit {
-            result = window.sample(bit, at: now)
+            result = window.sample(bit, at: nanos)
             observation = window.observation
-        } else if window.needsConfirmation(at: now) {
+        } else if window.needsConfirmation(at: nanos) {
             sampleNext = true
         }
         let enabled = !failed && window.active

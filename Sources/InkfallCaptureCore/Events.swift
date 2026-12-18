@@ -261,26 +261,26 @@ final class EventProcessor {
         try checkDeadline()
         var json = WireJSON(payload)
         let event = try json.decode()
-        guard let kind = eventName(event["type"]) else { throw EventFailure("invalid event envelope") }
+        guard let eventType = eventName(event["type"]) else { throw EventFailure("invalid event envelope") }
         var updates: [EventObject] = []
         var requests: [EventObject] = []
         var compatible = false
-        if kind == "computer.commands" {
+        if eventType == "computer.commands" {
             guard let batch = event["updates"] as? [EventObject] else { throw EventFailure("missing command updates") }
             compatible = try validateCommands(batch)
             updates = batch
-        } else if kind == "memory.update" {
+        } else if eventType == "memory.update" {
             requests = try validateMemory(event)
             compatible = !requests.isEmpty
         }
 
         // No partial command, diagnosis or speech from a rejected batch.
         let validation = try gate.accept(compatible)
-        if kind == "session.created" || kind == "session.closed" {
+        if eventType == "session.created" || eventType == "session.closed" {
             for line in active.values { try retract(line) }
             active.removeAll()
         }
-        if kind == "session.created" {
+        if eventType == "session.created" {
             session += 1
             commandCount = 0
             tasks.removeAll()
@@ -288,7 +288,7 @@ final class EventProcessor {
         }
         // Never assemble speech or log event fields during a study.
         if let study {
-            if kind == "session.created" || kind == "session.closed" { study.endSession() }
+            if eventType == "session.created" || eventType == "session.closed" { study.endSession() }
             for task in requests {
                 if let id = EventID(task["id"]), tasks.insert(id).inserted { study.requestStarted() }
             }
@@ -297,7 +297,7 @@ final class EventProcessor {
         }
         if validation != .pending {
             if validation == .first { log("inkfall: runtime event format verified") }
-            diagnostics.observe(event, kind: kind, updates: updates, session: session)
+            diagnostics.observe(event, eventType: eventType, updates: updates, session: session)
         }
         for task in requests {
             guard let id = EventID(task["id"]), tasks.insert(id).inserted,

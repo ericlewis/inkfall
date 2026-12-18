@@ -47,9 +47,13 @@ private func branch(_ pc: Int, _ word: UInt32, link: Bool = false) -> Int? {
     return pc + 4 * signed(word, 26)
 }
 
-struct MeterSites: Equatable {
-    let update: UInt64
-    let store: UInt64
+package struct MeterSites: Equatable {
+    package let update: UInt64
+    package let store: UInt64
+    package init(update: UInt64, store: UInt64) {
+        self.update = update
+        self.store = store
+    }
 }
 
 struct DiscoveryImage {

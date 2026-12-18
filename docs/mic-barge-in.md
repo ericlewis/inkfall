@@ -31,17 +31,17 @@ next playback starts.
 
 ## How it works
 
-1. [Discovery](../capture/Discovery.swift) looks for a unique update
+1. [Discovery](../Sources/InkfallCaptureCore/Discovery.swift) looks for a unique update
    branch and Boolean store inside the signed orb renderer. Meeting the
    normal [capture checks](capture.md#what-happens-when-you-connect)
    remains mandatory. A missing meter leaves request stops available.
 2. When a built-in player signals playback, the [menu service](../cmd/inkfall/Session.swift)
    verifies its output, watches for changes and issues a fresh token
-   only for verified headphones. The [existing debugger](../capture/OrbMeter.swift)
+   only for verified headphones. The [existing debugger](../Sources/InkfallCaptureLLDB/OrbMeter.swift)
    arms the meter on the next regular stop. It samples a baseline, then
    uses visual updates to decide when to check again. Steady redraws
    don't require a breakpoint on every frame.
-3. The [detector](../capture/VoiceWindow.swift) waits for two low readings
+3. The [detector](../Sources/InkfallCaptureCore/VoiceWindow.swift) waits for two low readings
    at least 450 ms apart. A high before that point can come from playback
    itself, so Inkfall uses only request stops for that stretch of audio.
    After a quiet baseline it checks a new rise against another high reading

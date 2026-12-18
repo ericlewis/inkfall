@@ -1,13 +1,13 @@
 import CryptoKit
 import Foundation
 
-struct DiscoveryError: LocalizedError {
-    let errorDescription: String?
-    init(_ message: String) { errorDescription = message }
+package struct DiscoveryError: LocalizedError {
+    package let errorDescription: String?
+    package init(_ message: String) { errorDescription = message }
 }
 
 // Drain stdout while the tool is running. dyld_info produces several MiB.
-func discoveryOutput(_ command: [String], checking description: String, timeout: Int = 10) throws -> Data {
+package func discoveryOutput(_ command: [String], checking description: String, timeout: Int = 10) throws -> Data {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: command[0])
     process.arguments = Array(command.dropFirst())
@@ -38,7 +38,7 @@ func discoveryOutput(_ command: [String], checking description: String, timeout:
     }
 }
 
-func skydivePID() throws -> Int32 {
+package func skydivePID() throws -> Int32 {
     let error = "expected one running Skydive process; use --pid to select one"
     guard let raw = try? discoveryOutput(["/usr/bin/pgrep", "-x", "Skydive"], checking: "Skydive PID"),
           let pid = Int32(String(decoding: raw, as: UTF8.self).trimmingCharacters(in: .newlines)),
@@ -46,10 +46,12 @@ func skydivePID() throws -> Int32 {
     return pid
 }
 
-func executablePath(pid: Int32) throws -> URL {
+package func executablePath(pid: Int32) throws -> URL {
     var path = [CChar](repeating: 0, count: 4096)
-    guard pid > 0, proc_pidpath(pid, &path, UInt32(path.count)) > 0,
-          let value = String(validatingUTF8: path) else {
+    guard pid > 0 else { throw DiscoveryError("cannot locate process executable") }
+    let length = Int(proc_pidpath(pid, &path, UInt32(path.count)))
+    guard length > 0, length <= path.count,
+          let value = String(validating: path.prefix(length).map(UInt8.init(bitPattern:)), as: UTF8.self) else {
         throw DiscoveryError("cannot locate process executable")
     }
     return URL(fileURLWithPath: value).resolvingSymlinksInPath()
@@ -85,16 +87,16 @@ private struct FileIdentity: Equatable {
     }
 }
 
-struct SkydiveImages: Equatable {
-    static let appID = "com.openai.sky.dive"
-    static let frameworkID = "io.livekit.LiveKitWebRTC"
-    let executable: URL
-    let framework: URL
+package struct SkydiveImages: Equatable {
+    package static let appID = "com.openai.sky.dive"
+    package static let frameworkID = "io.livekit.LiveKitWebRTC"
+    package let executable: URL
+    package let framework: URL
     private let appIdentity: FileIdentity
     private let frameworkIdentity: FileIdentity
     private var contents: URL { executable.deletingLastPathComponent().deletingLastPathComponent() }
 
-    init(executable: URL) throws {
+    package init(executable: URL) throws {
         guard executable.isFileURL,
               executable.pathComponents.suffix(4) == ["Skydive.app", "Contents", "MacOS", "Skydive"],
               executable.resolvingSymlinksInPath().path == executable.path else {
@@ -113,7 +115,7 @@ struct SkydiveImages: Equatable {
     }
 
     // A decimal PID requests dynamic validation. Verbose adds a static check.
-    static func signatureCommand(_ target: String, identifier: String, running: Bool = false) -> [String] {
+    package static func signatureCommand(_ target: String, identifier: String, running: Bool = false) -> [String] {
         let requirement = "-R=identifier \"\(identifier)\" and anchor apple generic " +
             "and certificate 1[field.1.2.840.113635.100.6.2.6] exists " +
             "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists " +
@@ -122,7 +124,7 @@ struct SkydiveImages: Equatable {
                 requirement, target]
     }
 
-    func verifySignatures() throws {
+    package func verifySignatures() throws {
         let app = contents.deletingLastPathComponent().path
         _ = try discoveryOutput(Self.signatureCommand(app, identifier: Self.appID),
                                 checking: "\(Self.appID) signature for \(app)")
@@ -130,7 +132,7 @@ struct SkydiveImages: Equatable {
                                 checking: "\(Self.frameworkID) signature for \(framework.path)")
     }
 
-    func bundleInfo() throws -> [String: Any] {
+    package func bundleInfo() throws -> [String: Any] {
         let data = try Data(contentsOf: contents.appendingPathComponent("Info.plist"))
         guard let plist = try? PropertyListSerialization.propertyList(from: data, options: .init(), format: nil) else {
             throw DiscoveryError("invalid Skydive Info.plist")
@@ -141,13 +143,13 @@ struct SkydiveImages: Equatable {
         return info
     }
 
-    func checkUnchanged(_ stage: String) throws {
+    package func checkUnchanged(_ stage: String) throws {
         guard try SkydiveImages(executable: executable) == self else {
             throw DiscoveryError("Skydive or its loaded files changed \(stage)")
         }
     }
 
-    func checkMappings(_ output: Data, pid: Int32) throws {
+    package func checkMappings(_ output: Data, pid: Int32) throws {
         let prefix = Data("p\(pid)\0\n".utf8)
         let app = appIdentity.mapping(executable)
         let kit = frameworkIdentity.mapping(framework)
@@ -156,7 +158,7 @@ struct SkydiveImages: Equatable {
         }
     }
 
-    func verifyRunning(pid: Int32) throws {
+    package func verifyRunning(pid: Int32) throws {
         guard pid > 0 else { throw DiscoveryError("expected a positive Skydive PID") }
         _ = try discoveryOutput(Self.signatureCommand(String(pid), identifier: Self.appID, running: true),
                                 checking: "\(Self.appID) signature for \(pid)")
@@ -171,18 +173,18 @@ struct SkydiveImages: Equatable {
     }
 }
 
-struct CapturePlan {
+package struct CapturePlan {
     private let images: SkydiveImages
     private let info: [String: Any]
-    var executable: URL { images.executable }
-    var framework: URL { images.framework }
-    let appUUID: String
-    let frameworkUUID: String
-    let getterOffset: UInt64
-    let callerOffset: UInt64
-    let meter: MeterSites?
+    package var executable: URL { images.executable }
+    package var framework: URL { images.framework }
+    package let appUUID: String
+    package let frameworkUUID: String
+    package let getterOffset: UInt64
+    package let callerOffset: UInt64
+    package let meter: MeterSites?
 
-    static func discover(executable: URL) throws -> CapturePlan {
+    package static func discover(executable: URL) throws -> CapturePlan {
         let images = try SkydiveImages(executable: executable)
         try images.verifySignatures()
         let info = try images.bundleInfo()
@@ -198,11 +200,11 @@ struct CapturePlan {
                            meter: meter)
     }
 
-    func verifyRunning(pid: Int32) throws {
+    package func verifyRunning(pid: Int32) throws {
         try images.verifyRunning(pid: pid)
     }
 
-    func report() throws -> Data {
+    package func report() throws -> Data {
         func digest(_ file: URL) throws -> String {
             try SHA256.hash(data: Data(contentsOf: file)).map { String(format: "%02x", $0) }.joined()
         }

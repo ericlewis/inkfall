@@ -30,7 +30,7 @@ let testingPlugins: [SwiftSetting] =
 let lldbSwiftSettings: [SwiftSetting] = [
     .interoperabilityMode(.Cxx),
     .unsafeFlags([
-        "-I", root.appendingPathComponent("capture").path,
+        "-I", root.appendingPathComponent("Sources/InkfallCaptureLLDB").path,
         "-I", root.appendingPathComponent("vendor/lldb/include").path,
         "-F", frameworks[0],
     ]),
@@ -76,13 +76,21 @@ let package = Package(
             ],
             sources: ["VocaStream.swift"]
         ),
+        .target(name: "InkfallCaptureCore"),
         // Executable dependencies build alongside their callers. Each helper
         // runs in its own process and only the LLDB targets link LLDB.
-        .executableTarget(name: "InkfallWatchdog", path: "watchdog"),
-        .executableTarget(
-            name: "InkfallCapture", dependencies: ["InkfallWatchdog"], path: "capture",
+        .executableTarget(name: "InkfallWatchdog"),
+        .target(
+            name: "InkfallCaptureLLDB",
+            dependencies: ["InkfallCaptureCore", "InkfallWatchdog"],
             exclude: ["LLDB.h", "module.modulemap"],
-            swiftSettings: lldbSwiftSettings, linkerSettings: lldbLinkerSettings
+            swiftSettings: lldbSwiftSettings,
+            linkerSettings: lldbLinkerSettings
+        ),
+        .executableTarget(
+            name: "InkfallCapture",
+            dependencies: ["InkfallCaptureCore", "InkfallCaptureLLDB", "InkfallWatchdog"],
+            swiftSettings: lldbSwiftSettings
         ),
         .executableTarget(
             name: "SaySpeaker",
@@ -108,10 +116,36 @@ let package = Package(
             dependencies: ["InkfallCore"],
             path: "Tests/Fixtures/TestHelper"
         ),
+        .target(
+            name: "DebuggerFixtureMeter",
+            path: "Tests/Fixtures/DebuggerFixtureMeter"
+        ),
+        .executableTarget(
+            name: "DebuggerFixture",
+            dependencies: ["DebuggerFixtureMeter"],
+            path: "Tests/Fixtures/DebuggerFixture"
+        ),
+        .executableTarget(
+            name: "InkfallDebuggerTests",
+            dependencies: [
+                "InkfallCaptureCore", "InkfallCaptureLLDB", "InkfallWatchdog",
+                "DebuggerFixture",
+            ],
+            path: "Tests/Fixtures/DebuggerRunner",
+            swiftSettings: lldbSwiftSettings
+        ),
         // Swift Testing suites.
         .testTarget(
             name: "InkfallCoreTests",
             dependencies: ["InkfallCore"],
+            swiftSettings: testingPlugins
+        ),
+        .testTarget(
+            name: "InkfallCaptureTests",
+            dependencies: [
+                "InkfallCaptureCore", "InkfallWatchdog", "InkfallCapture",
+                "TestSupport", "TestHelper",
+            ],
             swiftSettings: testingPlugins
         ),
         .testTarget(

@@ -2,46 +2,28 @@
 // Keep them unreaped until the watch and all scheduled signals are finished.
 // This prevents macOS from recycling a fixture PID while it's still in use.
 import Foundation
+@testable import InkfallWatchdog
+import Testing
+import TestSupport
 
-private struct TestFailure: Error {
+private struct WatchdogTestFailure: Error {
     let line: UInt
 }
 
 private func check(_ condition: Bool, line: UInt = #line) throws {
-    if !condition { throw TestFailure(line: line) }
+    if !condition { throw WatchdogTestFailure(line: line) }
 }
 
 private enum ChildMode: String {
     case idle, ignore, recover
-
-    func run() -> Never {
-        alarm(8)
-        var mask: sigset_t = 0
-        if self == .ignore { signal(SIGTERM, SIG_IGN) }
-        if self == .recover {
-            sigaddset(&mask, SIGTERM)
-            sigprocmask(SIG_BLOCK, &mask, nil)
-        }
-        guard write(STDOUT_FILENO, "R", 1) == 1 else { exit(2) }
-        if self == .recover {
-            var received: Int32 = 0
-            guard sigwait(&mask, &received) == 0, received == SIGTERM,
-                  write(STDOUT_FILENO, "T", 1) == 1 else { exit(2) }
-            // Keep draining for longer than the one-second escalation grace.
-            sleep(1)
-            usleep(500_000)
-            exit(0)
-        }
-        while true { pause() }
-    }
 }
 
-private final class Child {
+private final class Child: @unchecked Sendable {
     let pid: pid_t
     private let pipe = Pipe()
 
     init(_ mode: ChildMode = .idle) throws {
-        let path = Bundle.main.executableURL!.path
+        let path = TestProducts.executable("TestHelper").path
         var args = [strdup(path), strdup(mode.rawValue), nil]
         defer { for arg in args { free(arg) } }
         var actions: posix_spawn_file_actions_t?
@@ -96,26 +78,48 @@ private final class Child {
     }
 }
 
-private enum Scenario: CaseIterable {
+private enum Scenario: CaseIterable, Sendable {
     case running, brief, stalled, escalation, recovery
+}
 
-    func test() throws {
+@Suite("Watchdog", .serialized)
+struct WatchdogTests {
+    @Test func readiness() throws {
+        signal(SIGCHLD, SIG_DFL)
         let target = try Child()
         defer { target.cleanup() }
-        let tap = try Child(self == .escalation ? .ignore : self == .recovery ? .recover : .idle)
+        let tap = try Child()
+        defer { tap.cleanup() }
+        let watch = StallWatch(tap: tap.pid, target: target.pid)
+        var attempts = 0
+        let refused = watch.run { attempts += 1; return false }
+        #expect(refused == 2 && attempts == 1)
+        #expect(target.send(SIGTERM))
+        for _ in 0..<100 where target.alive { usleep(10_000) }
+        #expect(!target.alive)
+        let unavailable = watch.run { attempts += 1; return false }
+        #expect(unavailable == 2 && attempts == 1 && tap.alive)
+    }
+
+    @Test(arguments: Scenario.allCases)
+    private func scenario(_ scenario: Scenario) throws {
+        signal(SIGCHLD, SIG_DFL)
+        let target = try Child()
+        defer { target.cleanup() }
+        let tap = try Child(scenario == .escalation ? .ignore : scenario == .recovery ? .recover : .idle)
         let watch = StallWatch(tap: tap.pid, target: target.pid)
         let actions = DispatchGroup()
         var ready = false
         let start = DispatchTime.now()
         let result = watch.run(threshold: 0.4) {
             ready = true
-            if self != .running && !target.send(SIGSTOP) { return false }
-            switch self {
+            if scenario != .running && !target.send(SIGSTOP) { return false }
+            switch scenario {
             case .running, .brief:
                 actions.enter()
                 DispatchQueue.global().async {
                     defer { actions.leave() }
-                    if self == .brief {
+                    if scenario == .brief {
                         usleep(200_000)
                         target.send(SIGCONT)
                     }
@@ -134,49 +138,19 @@ private enum Scenario: CaseIterable {
         }
         actions.wait()
         let status = tap.reap()
-        try check(ready && target.alive)
-        switch self {
+        #expect(ready && target.alive)
+        switch scenario {
         case .running, .brief:
-            try check(result == 0 && status == SIGUSR1 && target.state != SSTOP)
+            #expect(result == 0 && status == SIGUSR1 && target.state != SSTOP)
         case .stalled:
-            try check(result == 1 && status == SIGTERM && target.state == SSTOP)
-            try check(DispatchTime.now() >= start + 0.4)
+            #expect(result == 1 && status == SIGTERM && target.state == SSTOP)
+            #expect(DispatchTime.now() >= start + 0.4)
         case .escalation:
-            try check(result == 1 && status == SIGKILL && target.state == SSTOP)
-            try check(DispatchTime.now() >= start + 1.4)
+            #expect(result == 1 && status == SIGKILL && target.state == SSTOP)
+            #expect(DispatchTime.now() >= start + 1.4)
         case .recovery:
-            try check(result == 1 && status == 0 && target.state != SSTOP)
-            try check(DispatchTime.now() >= start + 1.9)
+            #expect(result == 1 && status == 0 && target.state != SSTOP)
+            #expect(DispatchTime.now() >= start + 1.9)
         }
-    }
-}
-
-private func checkReadiness() throws {
-    let target = try Child()
-    defer { target.cleanup() }
-    let tap = try Child()
-    defer { tap.cleanup() }
-    let watch = StallWatch(tap: tap.pid, target: target.pid)
-    var attempts = 0
-    let refused = watch.run { attempts += 1; return false }
-    try check(refused == 2 && attempts == 1)
-    try check(target.send(SIGTERM))
-    for _ in 0..<100 where target.alive { usleep(10_000) }
-    try check(!target.alive)
-    let unavailable = watch.run { attempts += 1; return false }
-    try check(unavailable == 2 && attempts == 1 && tap.alive)
-}
-
-@main
-struct WatchdogTests {
-    static func main() throws {
-        if let arg = CommandLine.arguments.dropFirst().first {
-            guard let mode = ChildMode(rawValue: arg) else { exit(2) }
-            mode.run()
-        }
-        signal(SIGCHLD, SIG_DFL)
-        try checkReadiness()
-        for scenario in Scenario.allCases { try scenario.test() }
-        print("Watchdog tests passed")
     }
 }

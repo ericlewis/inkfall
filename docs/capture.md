@@ -18,7 +18,7 @@ example.
 }
 ```
 
-[The event processor](../capture/Events.swift) normally waits for `ready` and sends
+[The event processor](../Sources/InkfallCaptureCore/Events.swift) normally waits for `ready` and sends
 `command.text` to the [adapter](adapters.md). If Skydive draws an annotation
 with the same command, Inkfall can’t distinguish it from a line of the
 answer. It has no view of the underlying screen.
@@ -40,16 +40,16 @@ number alone tells you very little about compatibility.
 
 ### What happens when you connect
 
-1. **Before attachment**, [verification](../capture/Verification.swift) checks the
+1. **Before attachment**, [verification](../Sources/InkfallCaptureCore/Verification.swift) checks the
    Developer ID signatures, OpenAI team ID and identifiers of Skydive and
-   LiveKitWebRTC. [Discovery](../capture/Discovery.swift) inspects the arm64 code
+   LiveKitWebRTC. [Discovery](../Sources/InkfallCaptureCore/Discovery.swift) inspects the arm64 code
    and Objective-C metadata using `xcrun dyld_info`. Inkfall requires
    one matching receive call and one matching dispatch site in
    `-[LKRTCDataBuffer data]`. It checks that the selected process maps
    those same files. Any failure here prevents attachment.
 2. **Before the first breakpoint**, Inkfall checks the loaded image
    paths and UUIDs against the inspected files.
-3. **Before the first output**, the [event validator](../capture/Events.swift)
+3. **Before the first output**, the [event validator](../Sources/InkfallCaptureCore/Events.swift)
    requires a recognized task or a complete `text1` command. Inkfall
    detaches with an error if neither arrives within 120 seconds or 256
    messages. It validates subsequent batches too. One malformed update
@@ -59,7 +59,7 @@ number alone tells you very little about compatibility.
 
 > [!WARNING]
 > An early prototype froze Skydive. LLDB can still stall. A separate
-> [watchdog](../watchdog/StallWatch.swift) intervenes after five seconds of
+> [watchdog](../Sources/InkfallWatchdog/StallWatch.swift) intervenes after five seconds of
 > suspension or missing debugger progress. Shorter pauses are possible.
 
 When Skydive asks LiveKit for an incoming WebRTC buffer, LiveKit prepares
@@ -253,15 +253,16 @@ With full Xcode selected, you can also verify the signed menu app.
 /usr/bin/codesign --verify --deep --strict .build/Inkfall.app
 ```
 
-Run the debugger fixtures separately. The first command starts a small test
+Run the debugger fixtures separately in the default debug configuration.
+Release builds omit the test hooks. The first command starts a small test
 program and checks capture, resume, backpressure and detach. It deliberately
 stalls that test process for five seconds to verify recovery. The second
 also requires the LiveKit framework bundled with ChatGPT in
 `/Applications/ChatGPT.app`.
 
 ```sh
-make test-debugger
-make test-livekit
+swift run InkfallDebuggerTests
+swift run InkfallDebuggerTests livekit
 ```
 
 Both fixtures attach LLDB only to their own test processes. They verify

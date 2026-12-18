@@ -1,5 +1,8 @@
 // Run only against the Swift child created by this test. No external PID input.
 import Foundation
+#if DEBUG
+import InkfallCaptureCore
+import InkfallCaptureLLDB
 
 private func output(_ args: String...) throws -> String {
     String(decoding: try discoveryOutput(["/usr/bin/xcrun"] + args, checking: args[0]), as: UTF8.self)
@@ -57,23 +60,23 @@ private func packets(_ mode: String) -> [Data] {
                 batch(ready("private", "Hello. A second sentence."))]
     }
     if mode == "livekit" {
-        let first = batch(ready("a","At limit"))
-        let other = batch(ready("b","Too big"))
+        let first = batch(ready("a", "At limit"))
+        let other = batch(ready("b", "Too big"))
         return [Data(repeating: 32, count: CapturePacket.limit - first.count) + first, wrong,
                 other + Data(repeating: 32, count: CapturePacket.limit + 1 - other.count),
-                batch(ready("c","Still here — ✓"))]
+                batch(ready("c", "Still here — ✓"))]
     }
-    let invalid = ready("secret","private") + #",{"command_id":3,"op":"ready","command":false}"#
+    let invalid = ready("secret", "private") + #",{"command_id":3,"op":"ready","command":false}"#
     let first = mode == "invalid" ? batch(invalid) : Data(#"{"type":"session.created"}"#.utf8)
     return [first, wrong,
             batch(#"{"command_id":"c","op":"begin","command_type":"computer.ink"}"#),
             batch(#"{"command_id":"c","op":"delta","append":"Private"}"#),
             batch(#"{"command_id":"c","op":"cancelled"}"#),
-            batch(ready("c","Private")),
+            batch(ready("c", "Private")),
             batch(#"{"command_id":"m","op":"begin","command_type":"computer.ink"}"#),
             batch(#"{"command_id":"m","op":"delta","append":"Mock "}"#),
             batch(#"{"command_id":"m","op":"delta","append":"response."}"#),
-            batch(ready("m","Mock response.")), batch(ready("m","Mock response."))]
+            batch(ready("m", "Mock response.")), batch(ready("m", "Mock response."))]
 }
 
 private func checkPackets() throws {
@@ -83,7 +86,7 @@ private func checkPackets() throws {
         (["lr": 1], false), (["lr": 1, "x3": 3, "x2": 0], false)
     ] {
         let packet = CapturePacket.read(expected: 1, register: { registers[$0] ?? $1 },
-                                        copy: { _,_ in fatalError("unexpected read") })
+                                        copy: { _, _ in fatalError("unexpected read") })
         switch packet {
         case .invalid: precondition(!skip)
         case .skip: precondition(skip)
@@ -103,7 +106,7 @@ private func checkPackets() throws {
 
 // Force the child to complete its callbacks before releasing the decoder or
 // either output sink. The debugger cannot make progress if any is inline.
-private final class TestIO {
+private final class TestIO: @unchecked Sendable {
     let mode: String
     let released = DispatchGroup()
     let start = DispatchSemaphore(value: 0)
@@ -136,26 +139,60 @@ private final class TestIO {
     }
 }
 
+private final class MutableBox<Value>: @unchecked Sendable {
+    var value: Value
+    init(_ value: Value) { self.value = value }
+}
+
 private func line(_ file: FileHandle, timeout: Int32 = 5000) throws -> String {
     var pollfd = pollfd(fd: file.fileDescriptor, events: Int16(POLLIN), revents: 0)
     guard poll(&pollfd, 1, timeout) > 0 else { throw CaptureError("fixture timed out") }
     return String(decoding: file.availableData, as: UTF8.self)
 }
 
+private let defaultModes = [
+    "normal", "study", "voice", "voice-idle", "voice-echo", "voice-finished",
+    "voice-revoked", "voice-missing", "voice-invalid", "voice-flood", "voice-backlog",
+    "parser", "sinks", "invalid", "overflow", "stall", "watchdog", "setup", "cancel",
+    "preflight", "unarmed", "idle"
+]
+
 @main
 enum DebuggerTests {
     static func main() {
-        do { try run() }
-        catch { fputs("debugger fixture failed: \(error)\n", stderr); exit(1) }
+        let modes = CommandLine.arguments.count > 1 ? Array(CommandLine.arguments.dropFirst()) : defaultModes
+        do {
+            if let invalid = modes.first(where: { $0 != "livekit" && !defaultModes.contains($0) }) {
+                throw CaptureError("unknown fixture mode: \(invalid)")
+            }
+            if modes.count == 1 {
+                try run(mode: modes[0])
+                return
+            }
+            // A second LLDB initialization in one process can register Swift
+            // compiler classes twice. Match the one-session capture process.
+            for mode in modes {
+                let runner = Process()
+                runner.executableURL = Bundle.main.executableURL
+                runner.arguments = [mode]
+                try runner.run()
+                runner.waitUntilExit()
+                guard runner.terminationReason == .exit, runner.terminationStatus == 0 else {
+                    throw CaptureError("fixture \(mode) failed (\(runner.terminationStatus))")
+                }
+            }
+        } catch {
+            fputs("debugger fixture failed: \(error)\n", stderr)
+            exit(1)
+        }
     }
 
-    static func run() throws {
-        let mode = CommandLine.arguments[1]
+    static func run(mode: String) throws {
         if mode == "normal" { try checkPackets() }
         let plan = mode == "livekit" ? try CapturePlan.discover(executable: URL(fileURLWithPath:
             "/Applications/ChatGPT.app/Contents/Resources/Skydive.app/Contents/MacOS/Skydive").resolvingSymlinksInPath()) : nil
         let fixture = Bundle.main.executableURL!.deletingLastPathComponent()
-            .appendingPathComponent("Fixture").resolvingSymlinksInPath()
+            .appendingPathComponent("DebuggerFixture").resolvingSymlinksInPath()
         var locations = try sites(for: fixture, plan: plan)
         if mode == "voice-missing" {
             locations = CaptureSites(getter: locations.getter, caller: locations.caller)
@@ -188,7 +225,7 @@ enum DebuggerTests {
         let voice = mode.hasPrefix("voice")
         let playback = Pipe()
         if voice && mode != "voice-idle" {
-            try playback.fileHandleForWriting.write(contentsOf: Data([42,0,0,0,0,0,0,0]))
+            try playback.fileHandleForWriting.write(contentsOf: Data([42, 0, 0, 0, 0, 0, 0, 0]))
             if mode == "voice-finished" {
                 // The whole utterance played between two normal debugger stops.
                 try playback.fileHandleForWriting.write(contentsOf: Data(count: 8))
@@ -202,20 +239,20 @@ enum DebuggerTests {
                                                         study: mode == "study",
                                                         voiceControl: voice ? playback.fileHandleForReading.fileDescriptor : nil),
                                 limit: mode == "overflow" ? 1 : 64,
-                                stdout: io.receive, stderr: io.log)
+                                stdout: { io.receive($0) }, stderr: { io.log($0) })
         if ["parser", "invalid", "overflow"].contains(mode) {
             pipeline.beforeDecode = { precondition(io.released.wait(timeout: .now() + 6) == .success) }
         }
         var session = DebugSession(pipeline: pipeline)
         if mode == "voice-revoked" {
-            var revoked = false
+            let revoked = MutableBox(false)
             session.duringStop = {
-                guard !revoked else { return }
-                revoked = true
+                guard !revoked.value else { return }
+                revoked.value = true
                 try! playback.fileHandleForWriting.write(contentsOf: Data(count: 8))
             }
         }
-        var stallDetected = false
+        let stallDetected = MutableBox(false)
         let interrupted = DispatchSemaphore(value: 0)
         signal(SIGUSR1, { _ in })
         let signalSource = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .global())
@@ -225,9 +262,9 @@ enum DebuggerTests {
         }
         if mode == "stall" {
             session.duringStop = {
-                if stallDetected { return }
-                stallDetected = interrupted.wait(timeout: .now() + 7) == .success
-                if !stallDetected { pipeline.fail("watchdog missed the suspended fixture") }
+                if stallDetected.value { return }
+                stallDetected.value = interrupted.wait(timeout: .now() + 7) == .success
+                if !stallDetected.value { pipeline.fail("watchdog missed the suspended fixture") }
                 pipeline.cancel()
             }
         }
@@ -265,7 +302,7 @@ enum DebuggerTests {
         precondition(control.wait(timeout: .now() + 10) == .success)
         let logs = io.logs.joined()
         if mode == "stall" {
-            precondition(stallDetected && logs.contains("count=1 "))
+            precondition(stallDetected.value && logs.contains("count=1 "))
         } else if !exercise {
             precondition(logs.contains("listening to Skydive") == (mode == "watchdog"))
             precondition(io.replies.isEmpty)
@@ -280,7 +317,7 @@ enum DebuggerTests {
             let output = logs + String(decoding: io.replies.joined(), as: UTF8.self)
             precondition(!output.contains("Hello") && !output.contains("private") && !output.contains("wrong caller"))
         } else if voice {
-            let events = try io.replies.map { try JSONSerialization.jsonObject(with: $0) as! [String:Any] }
+            let events = try io.replies.map { try JSONSerialization.jsonObject(with: $0) as! [String: Any] }
             precondition(events.compactMap { $0["text"] as? String } == ["Before", "After"])
             let kinds = events.compactMap { $0["type"] as? String }
             if mode == "voice" {
@@ -299,11 +336,11 @@ enum DebuggerTests {
                 }
             }
         } else if mode != "overflow" {
-            let events = try io.replies.map { try JSONSerialization.jsonObject(with: $0) as! [String:String] }
+            let events = try io.replies.map { try JSONSerialization.jsonObject(with: $0) as! [String: String] }
             if mode == "livekit" {
-                precondition(events.compactMap { $0["text"] } == ["At limit","Still here — ✓"])
+                precondition(events.compactMap { $0["text"] } == ["At limit", "Still here — ✓"])
             } else {
-                precondition(events.compactMap { $0["type"] } == ["assistant_delta","assistant_delta","assistant_response"])
+                precondition(events.compactMap { $0["type"] } == ["assistant_delta", "assistant_delta", "assistant_response"])
                 precondition(events.compactMap { $0["text"] } == ["Mock ", "response.", "Mock response."])
                 precondition(Set(events.compactMap { $0["id"] }).count == 1)
             }
@@ -321,9 +358,9 @@ enum DebuggerTests {
 
 private extension Pipeline {
     func finishChecking(mode: String) throws {
-        let expected = ["watchdog":"watchdog exited during capture", "setup":"watchdog exited during attach", "preflight":"mapping failed",
-                        "unarmed":"watchdog exited before attach", "invalid":"runtime event validation failed",
-                        "overflow":"capture queue overflowed"][mode]
+        let expected = ["watchdog": "watchdog exited during capture", "setup": "watchdog exited during attach", "preflight": "mapping failed",
+                        "unarmed": "watchdog exited before attach", "invalid": "runtime event validation failed",
+                        "overflow": "capture queue overflowed"][mode]
         do {
             try finish()
             precondition(expected == nil, "expected \(expected ?? "")")
@@ -332,3 +369,13 @@ private extension Pipeline {
         }
     }
 }
+#else
+// The production capture modules deliberately omit the fixture hooks.
+@main
+enum DebuggerTests {
+    static func main() {
+        fputs("Debugger fixtures require a debug build. Run swift run InkfallDebuggerTests.\n", stderr)
+        exit(2)
+    }
+}
+#endif

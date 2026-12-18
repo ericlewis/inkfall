@@ -1,19 +1,19 @@
 import Foundation
 
-struct CaptureError: LocalizedError {
-    let message: String
-    init(_ message: String) { self.message = message }
-    var errorDescription: String? { message }
+package struct CaptureError: LocalizedError {
+    package let message: String
+    package init(_ message: String) { self.message = message }
+    package var errorDescription: String? { message }
 }
 
-final class Watchdog {
+package final class Watchdog {
     private let process = Process()
     private let progress = Pipe()
     private var nextPulse = DispatchTime(uptimeNanoseconds: 0)
     private let exited = DispatchSemaphore(value: 0)
-    var running: Bool { process.isRunning }
+    package var running: Bool { process.isRunning }
 
-    init(target: pid_t) throws {
+    package init(target: pid_t) throws {
         let pipe = Pipe()
         let directory = Bundle.main.executableURL!.deletingLastPathComponent()
         process.executableURL = directory.appendingPathComponent("InkfallWatchdog")
@@ -40,7 +40,7 @@ final class Watchdog {
     }
 
     // Called by the debugger thread alone, outside the stopped interval.
-    func pulse() throws {
+    package func pulse() throws {
         let now = DispatchTime.now()
         if now < nextPulse { return }
         guard write(progress.fileHandleForWriting.fileDescriptor, ".", 1) == 1 else {
@@ -49,7 +49,7 @@ final class Watchdog {
         nextPulse = now + .milliseconds(200)
     }
 
-    func stop() {
+    package func stop() {
         guard running else { return }
         process.terminate()
         if exited.wait(timeout: .now() + 1) == .timedOut, running {

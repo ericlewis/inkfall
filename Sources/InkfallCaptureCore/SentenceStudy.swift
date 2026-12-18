@@ -104,7 +104,7 @@ final class SentenceStudy {
         let number: Int
         var raw = Candidate()
         var afterColon = Candidate()
-        var preview: SentenceDraft?
+        var draft: SentenceDraft?
         var truncated = false
         private var colon = false
         private var size = 0
@@ -171,7 +171,7 @@ final class SentenceStudy {
 
     private let emit: (Data) -> Void
     private var active: [EventID: Trial] = [:]
-    private var closed = Set<EventID>()
+    private var completed = Set<EventID>()
     private var raw = Metrics()
     private var afterColon = Metrics()
     private var reconstructed = Metrics()
@@ -187,7 +187,7 @@ final class SentenceStudy {
 
     func observe(_ update: EventObject, at nanos: UInt64, confirmed: Bool = true) {
         guard !finished, let id = EventID(update["command_id"]), let op = update["op"] as? String,
-              !closed.contains(id) else { return }
+              !completed.contains(id) else { return }
         if op == "begin", let previous = active.removeValue(forKey: id) { record(previous, .restarted) }
         if active[id] == nil {
             // Bound retained identifiers as well as text. Never measure a later
@@ -197,20 +197,20 @@ final class SentenceStudy {
             case .text(let bytes): idSize = bytes.count
             case .integer(let digits): idSize = digits.utf8.count
             }
-            guard idSize <= 256, active.count + closed.count < 4096 else { skipped += 1; return }
-            guard active.count < 64 else { skipped += 1; closed.insert(id); return }
+            guard idSize <= 256, active.count + completed.count < 4096 else { skipped += 1; return }
+            guard active.count < 64 else { skipped += 1; completed.insert(id); return }
             commands += 1
             active[id] = Trial(commands)
         }
         guard let trial = active[id] else { return }
         if op == "begin" || op == "delta" {
-            if confirmed && SentenceDraft.accepts(update) { trial.preview = SentenceDraft() }
-            _ = trial.preview?.consume(update, at: nanos)
+            if confirmed && SentenceDraft.accepts(update) { trial.draft = SentenceDraft() }
+            _ = trial.draft?.consume(update, at: nanos)
             if let fragment = update["append"] as? String { trial.append(fragment, at: nanos) }
             return
         }
         active.removeValue(forKey: id)
-        closed.insert(id)
+        completed.insert(id)
         if op == "cancelled" { record(trial, .cancelled); return }
         let command = update["command"] as? EventObject
         if command?["type"] as? String == "computer.ink", command?["tool"] as? String == "text1",
@@ -223,7 +223,7 @@ final class SentenceStudy {
 
     private func record(_ trial: Trial, _ outcome: Outcome, text: String? = nil, ready: UInt64? = nil) {
         outcomes[outcome.rawValue, default: 0] += 1
-        let draft = trial.preview
+        let draft = trial.draft
         let limited = trial.truncated || draft?.truncated == true
         if limited { truncated += 1 }
         var result = reconstructed.measure(draft?.first ?? Candidate(), outcome: outcome, text: text, ready: ready)
@@ -249,7 +249,7 @@ final class SentenceStudy {
 
     private func discard(_ reason: Outcome) {
         for trial in active.values.sorted(by: { $0.number < $1.number }) { record(trial, reason) }
-        closed.formUnion(active.keys)
+        completed.formUnion(active.keys)
         active.removeAll()
     }
 
@@ -262,7 +262,7 @@ final class SentenceStudy {
 
     func endSession() {
         discard(.unfinished)
-        closed.removeAll()
+        completed.removeAll()
         request = 0
     }
 

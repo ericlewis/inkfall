@@ -1,11 +1,18 @@
 import Foundation
+import InkfallCaptureCore
 import LLDBPublic
 
 // Offsets belong to different images with independent ASLR slides.
-struct ImageSite {
-    let path: URL
-    let uuid: String
-    let offset: UInt64
+package struct ImageSite {
+    package let path: URL
+    package let uuid: String
+    package let offset: UInt64
+
+    package init(path: URL, uuid: String, offset: UInt64) {
+        self.path = path
+        self.uuid = uuid
+        self.offset = offset
+    }
 
     func resolve(in target: lldb.SBTarget) throws -> UInt64 {
         var target = target
@@ -15,8 +22,9 @@ struct ImageSite {
             guard let id = module.__GetUUIDStringUnsafe(),
                   String(cString: id).replacingOccurrences(of: "-", with: "").uppercased() == uuid else { continue }
             var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
-            let count = module.GetFileSpec().GetPath(&buffer, buffer.count)
-            guard count > 0, count < buffer.count, let name = String(validatingUTF8: buffer),
+            let count = Int(module.GetFileSpec().GetPath(&buffer, buffer.count))
+            guard count > 0, count < buffer.count,
+                  let name = String(validating: buffer.prefix(count).map(UInt8.init(bitPattern:)), as: UTF8.self),
                   URL(fileURLWithPath: name).resolvingSymlinksInPath().path == path.path else { continue }
             let base = module.GetObjectFileHeaderAddress().GetLoadAddress(target)
             guard result == nil, base != UInt64.max, offset < UInt64.max - base else {
@@ -29,19 +37,19 @@ struct ImageSite {
     }
 }
 
-struct CaptureSites {
-    let getter: ImageSite
-    let caller: ImageSite
-    let meter: MeterSites?
+package struct CaptureSites {
+    package let getter: ImageSite
+    package let caller: ImageSite
+    package let meter: MeterSites?
 
-    init(_ plan: CapturePlan) {
+    package init(_ plan: CapturePlan) {
         getter = ImageSite(path: plan.framework, uuid: plan.frameworkUUID, offset: plan.getterOffset)
         caller = ImageSite(path: plan.executable, uuid: plan.appUUID, offset: plan.callerOffset)
         meter = plan.meter
     }
 
-    #if CAPTURE_TESTS
-    init(getter: ImageSite, caller: ImageSite, meter: MeterSites? = nil) {
+    #if DEBUG
+    package init(getter: ImageSite, caller: ImageSite, meter: MeterSites? = nil) {
         self.getter = getter
         self.caller = caller
         self.meter = meter
@@ -49,12 +57,12 @@ struct CaptureSites {
     #endif
 }
 
-enum CapturePacket {
-    static let limit = 256 * 1024
+package enum CapturePacket {
+    package static let limit = 256 * 1024
     case skip, invalid, bytes(Data)
 
-    static func read(expected: UInt64, register: (String, UInt64) -> UInt64,
-                     copy: (UInt64, Int) -> Data?) -> CapturePacket {
+    package static func read(expected: UInt64, register: (String, UInt64) -> UInt64,
+                             copy: (UInt64, Int) -> Data?) -> CapturePacket {
         let caller = register("lr", 0)
         guard caller != 0 else { return .invalid }
         guard caller == expected else { return .skip }
@@ -83,13 +91,17 @@ enum CapturePacket {
     }
 }
 
-struct DebugSession {
-    let pipeline: Pipeline
-    #if CAPTURE_TESTS
-    var duringStop: (() -> Void)?
+package struct DebugSession {
+    package let pipeline: Pipeline
+    #if DEBUG
+    package var duringStop: (() -> Void)?
     #endif
 
-    func run(pid: Int32, plan: CapturePlan) throws {
+    package init(pipeline: Pipeline) {
+        self.pipeline = pipeline
+    }
+
+    package func run(pid: Int32, plan: CapturePlan) throws {
         if pipeline.shouldStop { return }
         let guardProcess = try Watchdog(target: pid)
         defer { guardProcess.stop() }
@@ -98,11 +110,11 @@ struct DebugSession {
         }
     }
 
-    #if CAPTURE_TESTS
+    #if DEBUG
     // Test builds launch their own child and verify its executable. No
     // alternate target selection is compiled into the distributed helper.
-    func test(child: Process, sites: CaptureSites, alive: () -> Bool, pulse: () throws -> Void,
-              preflight: () throws -> Void = {}) throws {
+    package func test(child: Process, sites: CaptureSites, alive: () -> Bool, pulse: () throws -> Void,
+                      preflight: () throws -> Void = {}) throws {
         let pid = child.processIdentifier
         try monitor(pid: pid, sites: sites, alive: alive, pulse: pulse) {
             guard child.isRunning, getpid() != pid,
@@ -213,7 +225,7 @@ struct DebugSession {
                 }
             }
             let voiceStop = meter?.advance(at: started)
-            #if CAPTURE_TESTS
+            #if DEBUG
             duringStop?()
             #endif
             guard process.Continue().Success() || process.GetState() == lldb.eStateRunning else {

@@ -53,19 +53,19 @@ final class EventTrace {
         return true
     }
 
-    func observe(_ event: EventObject, kind: String, updates: [EventObject], session: Int) {
-        if diagnose && seenTypes.insert(kind).inserted { log("event type: \(kind)") }
-        if kind == "session.created" {
+    func observe(_ event: EventObject, eventType: String, updates: [EventObject], session: Int) {
+        if diagnose && seenTypes.insert(eventType).inserted { log("event type: \(eventType)") }
+        if eventType == "session.created" {
             resetTokens()
             requests.removeAll()
         }
         if trace, ["session.created", "session.closed", "input.accepted", "memory.update", "annotations.clear"]
-            .contains(kind), reserve() {
+            .contains(eventType), reserve() {
             var summary: EventObject = [
-                "session": session, "monotonic_ns": DispatchTime.now().uptimeNanoseconds, "event_type": kind,
-                "has_submission_id": (kind == "input.accepted" ? event["submission_id"] != nil : nil) as Any
+                "session": session, "monotonic_ns": DispatchTime.now().uptimeNanoseconds, "event_type": eventType,
+                "has_submission_id": (eventType == "input.accepted" ? event["submission_id"] != nil : nil) as Any
             ]
-            if kind == "memory.update" { describeMemory(event["update"] as? EventObject ?? [:], in: &summary) }
+            if eventType == "memory.update" { describeMemory(event["update"] as? EventObject ?? [:], in: &summary) }
             log("event trace: " + json(summary))
         }
         if marker != nil {
@@ -86,8 +86,8 @@ final class EventTrace {
                 traceCommand(update, session: session)
             }
         }
-        if marker != nil || (schema && !reportedCommands && kind == "computer.commands") {
-            inspect(event, kind: kind, updates: updates)
+        if marker != nil || (schema && !reportedCommands && eventType == "computer.commands") {
+            inspect(event, eventType: eventType, updates: updates)
         }
     }
 
@@ -198,7 +198,7 @@ final class EventTrace {
                 "command_type": eventName(command?["type"]) as Any, "tool": eventName(command?["tool"]) as Any]
     }
 
-    private func inspect(_ event: EventObject, kind: String, updates: [EventObject]) {
+    private func inspect(_ event: EventObject, eventType: String, updates: [EventObject]) {
         var matches: [String] = []
         var types: [[String: String]] = []
         func field(_ name: String) -> String { eventName(name) ?? "<other-key>" }
@@ -223,7 +223,7 @@ final class EventTrace {
         }
         walk(event, path: "", depth: 0)
         if !matches.isEmpty {
-            log("marker paths in \(kind): " + json(matches))
+            log("marker paths in \(eventType): " + json(matches))
             for (index, update) in updates.enumerated() where matches.contains(where: { $0.hasPrefix("updates[\(index)].") }) {
                 var details = metadata(update)
                 details["index"] = index
@@ -236,7 +236,7 @@ final class EventTrace {
                 }
             }
         }
-        if schema && kind == "computer.commands" && !reportedCommands {
+        if schema && eventType == "computer.commands" && !reportedCommands {
             reportedCommands = true
             let keys = Set(updates.flatMap { $0.keys.map(field) }).sorted()
             let commands = updates.compactMap { $0["command"] as? EventObject }
