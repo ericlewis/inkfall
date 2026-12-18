@@ -1,6 +1,7 @@
 import Foundation
-@testable import InkfallCaptureCore
 import Testing
+
+@testable import InkfallCaptureCore
 
 private typealias Object = [String: Any]
 
@@ -9,8 +10,10 @@ private func ready(_ id: Any = "line", _ text: Any = "Hello", tool: String = "te
 }
 
 private func delta(_ id: Any, _ text: String) -> Object {
-    ["command_id": id, "op": "delta", "append": text, "command_type": "computer.ink",
-     "inkPreview": ["tool": "text1"]]
+    [
+        "command_id": id, "op": "delta", "append": text, "command_type": "computer.ink",
+        "inkPreview": ["tool": "text1"],
+    ]
 }
 
 private func begin(_ id: Any) -> Object {
@@ -27,7 +30,9 @@ private func memory(_ tasks: [Object], _ items: [Object] = []) -> Object {
     ["type": "memory.update", "update": ["upsert_tasks": tasks, "upsert_items": items]]
 }
 
-private func rejected(_ reason: String? = nil, sourceLocation: SourceLocation = #_sourceLocation, _ body: () throws -> Void) throws {
+private func rejected(
+    _ reason: String? = nil, sourceLocation: SourceLocation = #_sourceLocation, _ body: () throws -> Void
+) throws {
     do {
         try body()
         Issue.record("expected validation error", sourceLocation: sourceLocation)
@@ -44,17 +49,21 @@ private final class Fixture {
     var logs: [String] = []
     private(set) var processor: EventProcessor!
 
-    init(trace: Bool = false, diagnose: Bool = false, schema: Bool = false, marker: String? = nil, early: Bool = false) {
-        processor = EventProcessor(diagnose: diagnose, schema: schema, marker: marker, trace: trace, early: early, emit: {
-            [unowned self] data, droppable in
-            #expect(!data.contains(10))
-            let event = try! JSONDecoder().decode([String: String].self, from: data)
-            #expect(droppable == (event["type"] == "assistant_delta" && event["phase"] == nil))
-            output.append(event)
-        }, log: { [unowned self] line in
-            #expect(!line.contains("\n"))
-            logs.append(line)
-        })
+    init(trace: Bool = false, diagnose: Bool = false, schema: Bool = false, marker: String? = nil, early: Bool = false)
+    {
+        processor = EventProcessor(
+            diagnose: diagnose, schema: schema, marker: marker, trace: trace, early: early,
+            emit: {
+                [unowned self] data, droppable in
+                #expect(!data.contains(10))
+                let event = try! JSONDecoder().decode([String: String].self, from: data)
+                #expect(droppable == (event["type"] == "assistant_delta" && event["phase"] == nil))
+                output.append(event)
+            },
+            log: { [unowned self] line in
+                #expect(!line.contains("\n"))
+                logs.append(line)
+            })
     }
 
     func feed(_ event: Object) throws {
@@ -91,7 +100,7 @@ struct EventTests {
             ["type": "memory.update", "update": Object(), "chunk": Object()],
             ["type": "memory.update", "update": ["upsert_tasks": "private"]],
             memory([task(1), task(true)]), memory([task(1, "typed", "  ")]),
-            memory([["source": "typed", "request": "private"]])
+            memory([["source": "typed", "request": "private"]]),
         ] as [Object] {
             try rejected { try f.feed(event) }
         }
@@ -111,7 +120,7 @@ struct EventTests {
             #"{"type":"event","x":"\ud800"}"#, #"{"type":"event",}"#, #"{"type":"event"}{}"#,
             #"{"type":"event","x":[1,]}"#, #"{"type":"event","x":"\"#,
             #"{"type":"computer.commands","updates":[{"op":"delta","command_id":1.0}]}"#,
-            #"{"type":"memory.update","update":{"upsert_tasks":[{"id":"\ud800"}]}}"#
+            #"{"type":"memory.update","update":{"upsert_tasks":[{"id":"\ud800"}]}}"#,
         ] {
             try rejected { try f.raw(malformed) }
         }
@@ -137,10 +146,12 @@ struct EventTests {
         let release = DispatchSemaphore(value: 0)
         let checked = DispatchSemaphore(value: 0)
         let work = DispatchGroup()
-        let box = UncheckedBox(EventProcessor(emit: { _, _ in
-            entered.signal()
-            release.wait()
-        }, log: { _ in }))
+        let box = UncheckedBox(
+            EventProcessor(
+                emit: { _, _ in
+                    entered.signal()
+                    release.wait()
+                }, log: { _ in }))
         let packet = try JSONSerialization.data(withJSONObject: batch(ready()))
         DispatchQueue.global().async(group: work) { try! box.value.process(packet) }
         #expect(entered.wait(timeout: .now() + 2) == .success)
@@ -156,18 +167,21 @@ struct EventTests {
 
     @Test func responses() throws {
         let f = Fixture()
-        try f.feed(batch(ready("other", "private", tool: "line"), begin("cancel"), delta("cancel", "private"),
-                         ["command_id": "cancel", "op": "cancelled"], ready("cancel", "private")))
+        try f.feed(
+            batch(
+                ready("other", "private", tool: "line"), begin("cancel"), delta("cancel", "private"),
+                ["command_id": "cancel", "op": "cancelled"], ready("cancel", "private")))
         try f.feed(batch(begin("line"), delta("line", "First. "), delta("line", "Last")))
         #expect(f.output.isEmpty)
         try f.feed(batch(ready("line", "First. Last"), ready("line", "Duplicate")))
         let first = try #require(f.output.first?["id"])
         #expect(first.hasSuffix("-s0-c1") && first.count == 38)
-        #expect(f.output == [
-            ["type": "assistant_delta", "id": first, "text": "First. "],
-            ["type": "assistant_delta", "id": first, "text": "Last"],
-            ["type": "assistant_response", "id": first, "text": "First. Last"]
-        ])
+        #expect(
+            f.output == [
+                ["type": "assistant_delta", "id": first, "text": "First. "],
+                ["type": "assistant_delta", "id": first, "text": "Last"],
+                ["type": "assistant_response", "id": first, "text": "First. Last"],
+            ])
         try f.feed(batch(delta(77, "Draft"), ready(77, "Revised"), ready("77", "String ID")))
         #expect(f.output.suffix(2).map { $0["text"] } == ["Revised", "String ID"])
         try f.feed(batch(delta("utf", "é"), ready("utf", "e\u{301}")))
@@ -178,7 +192,9 @@ struct EventTests {
         let other = Fixture()
         try other.feed(batch(ready()))
         #expect(other.output[0]["id"] != first)
-        try other.raw(#"{"type":"computer.commands","updates":[{"command_id":"a","op":"ready","command":{"type":"computer.ink","tool":"text1","text":"\ud83c\udf0e\n\"hello\""}}]}"#)
+        try other.raw(
+            #"{"type":"computer.commands","updates":[{"command_id":"a","op":"ready","command":{"type":"computer.ink","tool":"text1","text":"\ud83c\udf0e\n\"hello\""}}]}"#
+        )
         #expect(other.output.last?["text"] == "🌎\n\"hello\"")
     }
 
@@ -211,8 +227,10 @@ struct EventTests {
         try corrected.feed(memory([task(1)]))
         try corrected.feed(batch(preview("First. More")))
         try corrected.feed(batch(ready("a", "Changed.")))
-        #expect(corrected.output.map { $0["type"]! } ==
-            ["request_started", "assistant_delta", "assistant_cancelled", "assistant_response"])
+        #expect(
+            corrected.output.map { $0["type"]! } == [
+                "request_started", "assistant_delta", "assistant_cancelled", "assistant_response",
+            ])
         #expect(corrected.output[1]["id"] == corrected.output[2]["id"])
         #expect(corrected.output[3]["id"] != corrected.output[2]["id"])
 
@@ -252,15 +270,18 @@ struct EventTests {
         try f.feed(memory([task("private-id", "typed", "revised"), spoken]))
         try f.feed(batch(ready("new", "New")))
         let prefix = try #require(f.output.first?["id"]).prefix(32)
-        #expect(f.output == [
-            ["type": "request_started", "id": "\(prefix)-s0-q1", "source": "typed"],
-            ["type": "request_started", "id": "\(prefix)-s0-q2", "source": "spoken_summary"],
-            ["type": "assistant_response", "id": "\(prefix)-s0-c1", "text": "New"]
-        ])
+        #expect(
+            f.output == [
+                ["type": "request_started", "id": "\(prefix)-s0-q1", "source": "typed"],
+                ["type": "request_started", "id": "\(prefix)-s0-q2", "source": "spoken_summary"],
+                ["type": "assistant_response", "id": "\(prefix)-s0-c1", "text": "New"],
+            ])
         try f.feed(["type": "session.created"])
         try f.feed(memory([spoken, task("32")]))
         #expect(f.output.suffix(2).map { $0["id"] } == ["\(prefix)-s1-q1", "\(prefix)-s1-q2"])
-        try f.raw(#"{"type":"memory.update","update":{"upsert_tasks":[{"id":99999999999999999999,"source":"typed","request":"a"},{"id":99999999999999999998,"source":"typed","request":"b"}]}}"#)
+        try f.raw(
+            #"{"type":"memory.update","update":{"upsert_tasks":[{"id":99999999999999999999,"source":"typed","request":"a"},{"id":99999999999999999998,"source":"typed","request":"b"}]}}"#
+        )
         #expect(f.output.last?["id"] == "\(prefix)-s1-q4")
     }
 
@@ -270,11 +291,14 @@ struct EventTests {
         try f.feed(memory([task(1)]))
         try f.feed(batch(begin(id), delta(id, "Secret "), delta(id, "Ω"), ready(id, "Secret Ω continues")))
         try f.feed(batch(delta("next", "Old draft"), ready("next", "New answer")))
-        try f.feed(batch(delta("syntax", "text1 white 24 10,20:Secret "), delta("syntax", "reply"),
-                         ready("syntax", "Secret reply complete")))
+        try f.feed(
+            batch(
+                delta("syntax", "text1 white 24 10,20:Secret "), delta("syntax", "reply"),
+                ready("syntax", "Secret reply complete")))
         let traces = f.updates
         #expect(traces.count == 9)
-        let fragment = traces[2], final = traces[3]
+        let fragment = traces[2]
+        let final = traces[3]
         #expect(fragment["op"] as? String == "delta" && fragment["command_type"] as? String == "computer.ink")
         #expect(fragment["ink_preview_tool"] as? String == "text1")
         #expect(fragment["append_chars"] as? Int == 1 && fragment["append_bytes"] as? Int == 2)
@@ -303,9 +327,12 @@ struct EventTests {
         let first = task(1, "typed", "private long-story prompt")
         try f.feed(memory([first]))
         try f.feed(memory([first]))
-        try f.feed(memory([task(2, "spoken_summary", "private steer")], [
-            ["kind": "user_text", "text": "private steer"], ["kind": "private-kind", "text": "private item"]
-        ]))
+        try f.feed(
+            memory(
+                [task(2, "spoken_summary", "private steer")],
+                [
+                    ["kind": "user_text", "text": "private steer"], ["kind": "private-kind", "text": "private item"],
+                ]))
         try f.feed(["type": "session.closed", "reason": "private"])
         let events = f.events
         #expect(events.count == 6 && events[0]["has_submission_id"] as? Bool == true)
@@ -317,7 +344,8 @@ struct EventTests {
         #expect(records.map { $0["status"] as? String } == ["new", "seen", "new", "seen"])
         #expect(records.map { $0["token"] as? Int } == [1, 1, 2, 2])
         #expect(records[0]["chars"] as? Int == 25 && records[0]["source"] as? String == "typed")
-        #expect(records[2]["source"] as? String == "spoken_summary" && records[3]["field"] as? String == "item.user_text")
+        #expect(
+            records[2]["source"] as? String == "spoken_summary" && records[3]["field"] as? String == "item.user_text")
         let times = ([f.updates[0]] + events).map { $0["monotonic_ns"] as! UInt64 }
         #expect(times == times.sorted())
         try f.feed(memory((0..<65).map { task($0, "typed", "private-\($0)") }))
@@ -356,7 +384,8 @@ struct EventTests {
         try m.feed(batch(ready(1023, "private text")))
         let sequence = try #require(m.logs.last { $0.hasPrefix("marker command sequence:") })
         let history = try #require(
-            JSONSerialization.jsonObject(with: Data(sequence.dropFirst("marker command sequence: ".count).utf8)) as? [Object]
+            JSONSerialization.jsonObject(with: Data(sequence.dropFirst("marker command sequence: ".count).utf8))
+                as? [Object]
         )
         #expect(history.count == 2 && history.first?["id_token"] as? Int == 2)
     }

@@ -68,7 +68,7 @@ struct AdapterTests {
             #"{"version":1,"id":"sample","name":"X","speed":{"min":2,"max":1}}"#,
             #"{"version":1,"id":"sample","name":"X","options":[{"id":"x","name":"X","choices":[]}]}"#,
             #"{"version":1,"id":"sample","name":"X","voices":[{"id":"--flag","name":"X"}]}"#,
-            #"{"version":1,"id":"sample","name":"X","models":[{"id":"a","name":"X"},{"id":"a","name":"Y"}]}"#
+            #"{"version":1,"id":"sample","name":"X","models":[{"id":"a","name":"X"},{"id":"a","name":"Y"}]}"#,
         ]
         for input in broken {
             let result = try detected(input)

@@ -5,7 +5,11 @@ import Foundation
 // playback to ordinary request events instead of stopping our own output.
 package struct VoiceWindow {
     private enum State {
-        case initial, settling(UInt64), ready, confirming(UInt64), finished
+        case initial
+        case settling(UInt64)
+        case ready
+        case confirming(UInt64)
+        case finished
     }
     package enum Observation { case baseline, candidate, ambiguous }
 

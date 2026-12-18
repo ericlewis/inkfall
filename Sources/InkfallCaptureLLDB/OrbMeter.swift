@@ -25,7 +25,8 @@ final class OrbMeter {
 
     init?(target: inout lldb.SBTarget, base: UInt64, sites: MeterSites?, input: Int32) {
         guard let sites, sites.update < sites.store, sites.store < UInt64.max - base,
-              fcntl(input, F_SETFL, O_NONBLOCK) == 0 else { return nil }
+            fcntl(input, F_SETFL, O_NONBLOCK) == 0
+        else { return nil }
         self.input = input
         updatePC = base + sites.update
         storePC = base + sites.store
@@ -34,7 +35,8 @@ final class OrbMeter {
         update.SetEnabled(false)
         store.SetEnabled(false)
         guard update.IsValid(), store.IsValid(), update.GetNumLocations() == 1,
-              store.GetNumLocations() == 1 else {
+            store.GetNumLocations() == 1
+        else {
             if update.IsValid() { _ = target.BreakpointDelete(update.GetID()) }
             if store.IsValid() { _ = target.BreakpointDelete(store.GetID()) }
             return nil
@@ -64,10 +66,14 @@ final class OrbMeter {
 
     func observe(_ id: UInt64, on thread: inout lldb.SBThread, at nanos: UInt64) {
         guard !failed, !changedPlayback, window.active,
-              id == update.GetID() || id == store.GetID() else { return }
+            id == update.GetID() || id == store.GetID()
+        else { return }
         // Bound overhead even if a future build updates its material every frame.
         recent.removeAll { nanos - $0 >= 1_000_000_000 }
-        guard recent.count < 20, hits == 0 else { failed = true; return }
+        guard recent.count < 20, hits == 0 else {
+            failed = true
+            return
+        }
         recent.append(nanos)
         hits += 1
         var frame = thread.GetFrameAtIndex(0)
@@ -76,10 +82,14 @@ final class OrbMeter {
             threadID = currentThreadID
             sampleNext = true
         } else if id == store.GetID(), frame.GetPC() == storePC,
-                  threadID == nil || threadID == currentThreadID {
+            threadID == nil || threadID == currentThreadID
+        {
             var value = frame.FindRegister("x8")
             let flag = value.GetValueAsUnsigned(.max)
-            guard flag <= 1 else { failed = true; return }
+            guard flag <= 1 else {
+                failed = true
+                return
+            }
             bit = flag == 1
             threadID = nil
             sampleNext = false
@@ -89,7 +99,10 @@ final class OrbMeter {
     }
 
     func advance(at nanos: UInt64) -> UInt64? {
-        defer { hits = 0; bit = nil }
+        defer {
+            hits = 0
+            bit = nil
+        }
         observation = nil
         var result: UInt64?
         if let bit {

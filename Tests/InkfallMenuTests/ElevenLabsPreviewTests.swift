@@ -1,6 +1,7 @@
 import Foundation
-@testable import InkfallMenuKit
 import Testing
+
+@testable import InkfallMenuKit
 
 // No real API requests or audio output. A suspended download and saved
 // completions exercise out-of-order results from the previous preview.
@@ -26,8 +27,9 @@ private actor Samples {
 struct ElevenLabsPreviewTests {
     private func voice(_ id: String) -> ElevenLabsVoice {
         let url = URL(string: "https://storage.googleapis.com/eleven-public-prod/test/" + id)
-        return ElevenLabsVoice(id: id, name: id, category: nil, labels: [:],
-                               previewURL: id == "silent" ? nil : url)
+        return ElevenLabsVoice(
+            id: id, name: id, category: nil, labels: [:],
+            previewURL: id == "silent" ? nil : url)
     }
 
     @MainActor

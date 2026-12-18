@@ -1,7 +1,8 @@
 import Foundation
-@testable import InkfallMenuKit
 import Security
 import Testing
+
+@testable import InkfallMenuKit
 
 // Only the in-memory calls below are passed to the actor. No Keychain I/O.
 private final class FakeKeychain: @unchecked Sendable {
@@ -20,30 +21,34 @@ private final class FakeKeychain: @unchecked Sendable {
     }
 
     var calls: ElevenLabsKeychain.Calls {
-        .init(lookup: { query in
-            let metadata = query[kSecReturnAttributes as String] as? Bool == true
-            #expect(query[kSecMatchLimit as String] as? String == kSecMatchLimitOne as String)
-            #expect(metadata != (query[kSecReturnData as String] as? Bool == true))
-            guard self.record(metadata ? "check" : "load", query, extra: 2) else { return (errSecAuthFailed, nil) }
-            guard let data = self.data else { return (errSecItemNotFound, nil) }
-            return (errSecSuccess, metadata ? nil : data)
-        }, add: { query in
-            #expect(query[kSecAttrLabel as String] as? String == "Inkfall ElevenLabs API key")
-            guard self.record("add", query, extra: 2) else { return errSecInteractionNotAllowed }
-            guard self.data == nil else { return errSecDuplicateItem }
-            self.data = query[kSecValueData as String] as? Data
-            return errSecSuccess
-        }, update: { query, changes in
-            guard self.record("update", query) else { return errSecUserCanceled }
-            #expect(changes.count == 1)
-            self.data = changes[kSecValueData as String] as? Data
-            return errSecSuccess
-        }, remove: { query in
-            guard self.record("remove", query) else { return errSecAuthFailed }
-            guard self.data != nil else { return errSecItemNotFound }
-            self.data = nil
-            return errSecSuccess
-        })
+        .init(
+            lookup: { query in
+                let metadata = query[kSecReturnAttributes as String] as? Bool == true
+                #expect(query[kSecMatchLimit as String] as? String == kSecMatchLimitOne as String)
+                #expect(metadata != (query[kSecReturnData as String] as? Bool == true))
+                guard self.record(metadata ? "check" : "load", query, extra: 2) else { return (errSecAuthFailed, nil) }
+                guard let data = self.data else { return (errSecItemNotFound, nil) }
+                return (errSecSuccess, metadata ? nil : data)
+            },
+            add: { query in
+                #expect(query[kSecAttrLabel as String] as? String == "Inkfall ElevenLabs API key")
+                guard self.record("add", query, extra: 2) else { return errSecInteractionNotAllowed }
+                guard self.data == nil else { return errSecDuplicateItem }
+                self.data = query[kSecValueData as String] as? Data
+                return errSecSuccess
+            },
+            update: { query, changes in
+                guard self.record("update", query) else { return errSecUserCanceled }
+                #expect(changes.count == 1)
+                self.data = changes[kSecValueData as String] as? Data
+                return errSecSuccess
+            },
+            remove: { query in
+                guard self.record("remove", query) else { return errSecAuthFailed }
+                guard self.data != nil else { return errSecItemNotFound }
+                self.data = nil
+                return errSecSuccess
+            })
     }
 }
 
@@ -55,8 +60,9 @@ struct ElevenLabsKeychainTests {
             Issue.record("Expected Keychain error", sourceLocation: sourceLocation)
         } catch {
             let message = error.localizedDescription
-            #expect(error is LocalizedError && message.contains("ElevenLabs") && !message.contains("mock-secret"),
-                    sourceLocation: sourceLocation)
+            #expect(
+                error is LocalizedError && message.contains("ElevenLabs") && !message.contains("mock-secret"),
+                sourceLocation: sourceLocation)
         }
     }
 

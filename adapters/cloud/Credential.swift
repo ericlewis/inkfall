@@ -6,23 +6,29 @@ import Security
 // into a manifest or pass them as program arguments.
 enum Credential {
     private static func item(_ provider: Provider) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "com.ericlewis.inkfall.cloud." + provider.rawValue,
-         kSecAttrAccount as String: "api-key"]
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.ericlewis.inkfall.cloud." + provider.rawValue,
+            kSecAttrAccount as String: "api-key",
+        ]
     }
 
     private static func valid(_ value: String) -> Bool {
         !value.isEmpty && value.utf8.count <= 4096 && value.utf8.allSatisfy { (33...126).contains($0) }
     }
 
-    static func read(_ provider: Provider, standalone: Bool,
-                     environment: [String: String] = ProcessInfo.processInfo.environment,
-                     fromKeychain: (Provider) throws -> String = load) throws -> String {
+    static func read(
+        _ provider: Provider, standalone: Bool,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        fromKeychain: (Provider) throws -> String = load
+    ) throws -> String {
         guard standalone, let value = environment[provider.variable] else {
             return try fromKeychain(provider)
         }
         // Never switch billing accounts because an explicit credential was malformed.
-        guard valid(value) else { throw CloudError("Invalid \(provider.variable). Correct it or unset it to use Keychain.") }
+        guard valid(value) else {
+            throw CloudError("Invalid \(provider.variable). Correct it or unset it to use Keychain.")
+        }
         return value
     }
 
@@ -32,7 +38,7 @@ enum Credential {
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data, let key = String(data: data, encoding: .utf8), valid(key)
+            let data = result as? Data, let key = String(data: data, encoding: .utf8), valid(key)
         else { throw CloudError("No readable \(provider.name) key. Use the installed speak --save-key command.") }
         return key
     }

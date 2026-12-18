@@ -42,7 +42,8 @@ struct ElevenLabsSpeaker {
             exit(2)
         }
         guard let voice = voice ?? (dryRun ? "preview" : nil),
-              voice.range(of: #"^[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil else {
+            voice.range(of: #"^[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil
+        else {
             diagnostic("Pass a voice ID with --voice or set ELEVENLABS_VOICE_ID.")
             exit(2)
         }
@@ -51,8 +52,10 @@ struct ElevenLabsSpeaker {
             switch result {
             case .success(let count):
                 if dryRun {
-                    diagnostic(count == 1 ? "Prepared 1 request without sending it."
-                                          : "Prepared \(count) requests without sending them.")
+                    diagnostic(
+                        count == 1
+                            ? "Prepared 1 request without sending it."
+                            : "Prepared \(count) requests without sending them.")
                 }
                 exit(0)
             case .failure(let error):

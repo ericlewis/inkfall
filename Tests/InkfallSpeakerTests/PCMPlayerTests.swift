@@ -1,6 +1,7 @@
 import AVFoundation
-@testable import ElevenLabsSpeaker
 import Testing
+
+@testable import ElevenLabsSpeaker
 
 // Exercise the real PCM conversion, startup, completion and playback events
 // without opening an audio route.

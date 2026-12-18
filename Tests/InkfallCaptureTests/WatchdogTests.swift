@@ -2,9 +2,10 @@
 // Keep them unreaped until the watch and all scheduled signals are finished.
 // This prevents macOS from recycling a fixture PID while it's still in use.
 import Foundation
-@testable import InkfallWatchdog
-import Testing
 import TestSupport
+import Testing
+
+@testable import InkfallWatchdog
 
 private struct WatchdogTestFailure: Error {
     let line: UInt
@@ -37,7 +38,7 @@ private final class Child: @unchecked Sendable {
         pid = child
         do {
             try output.close()
-            try check(receive(82)) // R
+            try check(receive(82))  // R
         } catch {
             cleanup()
             throw error
@@ -65,7 +66,7 @@ private final class Child: @unchecked Sendable {
     func send(_ signal: Int32) -> Bool { kill(pid, signal) == 0 }
 
     func cleanup() {
-        send(SIGKILL) // Also clean up a stopped target on test failure.
+        send(SIGKILL)  // Also clean up a stopped target on test failure.
         _ = reap()
     }
 
@@ -92,12 +93,18 @@ struct WatchdogTests {
         defer { tap.cleanup() }
         let watch = StallWatch(tap: tap.pid, target: target.pid)
         var attempts = 0
-        let refused = watch.run { attempts += 1; return false }
+        let refused = watch.run {
+            attempts += 1
+            return false
+        }
         #expect(refused == 2 && attempts == 1)
         #expect(target.send(SIGTERM))
         for _ in 0..<100 where target.alive { usleep(10_000) }
         #expect(!target.alive)
-        let unavailable = watch.run { attempts += 1; return false }
+        let unavailable = watch.run {
+            attempts += 1
+            return false
+        }
         #expect(unavailable == 2 && attempts == 1 && tap.alive)
     }
 
@@ -124,13 +131,13 @@ struct WatchdogTests {
                         target.send(SIGCONT)
                     }
                     usleep(700_000)
-                    tap.send(SIGUSR1) // distinguish normal test shutdown from watchdog SIGTERM
+                    tap.send(SIGUSR1)  // distinguish normal test shutdown from watchdog SIGTERM
                 }
             case .recovery:
                 actions.enter()
                 DispatchQueue.global().async {
                     defer { actions.leave() }
-                    if tap.receive(84) { target.send(SIGCONT) } // T, sent only after SIGTERM
+                    if tap.receive(84) { target.send(SIGCONT) }  // T, sent only after SIGTERM
                 }
             case .stalled, .escalation: break
             }

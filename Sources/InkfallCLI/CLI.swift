@@ -1,6 +1,7 @@
 import Foundation
+
 #if SWIFT_PACKAGE
-import InkfallCore
+    import InkfallCore
 #endif
 
 struct Failure: LocalizedError {
@@ -47,8 +48,9 @@ struct Tools {
                 if engine == .say {
                     manifest.voices = LocalVoice.installed().map { SpeechEngine.Choice($0.name, $0.name) }
                 }
-                return Entry(installed: engine.available(in: bin), source: engine.directory == nil ? "built-in" : "drop-in",
-                             manifest: manifest)
+                return Entry(
+                    installed: engine.available(in: bin), source: engine.directory == nil ? "built-in" : "drop-in",
+                    manifest: manifest)
             }
             try FileHandle.standardOutput.write(contentsOf: JSONEncoder().encode(items) + [10])
             return
@@ -59,7 +61,9 @@ struct Tools {
             if let directory = engine.directory { print("  Adapter: \(directory.path)") }
             if engine == .say { print("  Voices: say -v '?'") }
             if engine.requiresKey { print("  --voice VOICE_ID  Requires ELEVENLABS_API_KEY") }
-            if engine.supportsChunks { print(engine == .say ? "  --mode complete|stream|early" : "  --mode complete|stream") }
+            if engine.supportsChunks {
+                print(engine == .say ? "  --mode complete|stream|early" : "  --mode complete|stream")
+            }
             if engine.supportsBargeIn { print("  --no-barge-in") }
             if engine.supportsDryRun { print("  --dry-run") }
             for option in engine.options {
@@ -125,7 +129,10 @@ package enum InkfallCLI {
                 try tools.listEngines(json: args.count == 2)
                 return
             }
-            if args == ["--adapter-dir"] { print(AdapterCatalog.root.path); return }
+            if args == ["--adapter-dir"] {
+                print(AdapterCatalog.root.path)
+                return
+            }
             if args.first == "--discover", args.count == 2, !args[1].isEmpty, !args[1].hasPrefix("--") {
                 try execute(tools.helper("InkfallCapture", args))
             }

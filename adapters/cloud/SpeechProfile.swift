@@ -43,7 +43,8 @@ enum Provider: String, CaseIterable {
     var defaultVoices: [String] {
         switch self {
         case .openai: return ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]
-        case .openrouter: return ["vivian", "serena", "uncle_fu", "dylan", "eric", "ryan", "aiden", "ono_anna", "sohee"]
+        case .openrouter:
+            return ["vivian", "serena", "uncle_fu", "dylan", "eric", "ryan", "aiden", "ono_anna", "sohee"]
         case .hf: return ["af_heart", "af_bella", "af_nova", "af_sky", "am_michael", "am_adam", "bf_emma", "bm_george"]
         }
     }
@@ -56,21 +57,33 @@ struct SpeechProfile {
     let provider: Provider
     let manifest: AdapterManifest
 
-    init(provider: Provider, id: String? = nil, model: String? = nil, voices: [String] = [],
-         format: String? = nil) throws {
+    init(
+        provider: Provider, id: String? = nil, model: String? = nil, voices: [String] = [],
+        format: String? = nil
+    ) throws {
         let id = id ?? provider.rawValue
-        guard (id == provider.rawValue || id.hasPrefix(provider.rawValue + "-")),
-              AdapterManifest.validID(id) else { throw CloudError("Use the provider ID or append a lowercase suffix with a hyphen.") }
+        guard id == provider.rawValue || id.hasPrefix(provider.rawValue + "-"),
+            AdapterManifest.validID(id)
+        else { throw CloudError("Use the provider ID or append a lowercase suffix with a hyphen.") }
         let models = model.map { [$0] } ?? provider.defaultModels
         let defaults = model.map(provider.defaultModels.contains) ?? true
         let names = voices.isEmpty && defaults ? provider.defaultVoices : voices
         if provider == .openai {
             guard models.allSatisfy(provider.defaultModels.contains), names.allSatisfy(provider.defaultVoices.contains),
-                  format == nil else { throw CloudError("Choose a supported OpenAI voice and model. OpenAI uses 24 kHz PCM.") }
+                format == nil
+            else { throw CloudError("Choose a supported OpenAI voice and model. OpenAI uses 24 kHz PCM.") }
         }
-        guard models.allSatisfy({ $0.range(of: #"^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)?(:[A-Za-z0-9_.-]+)?\z"#, options: .regularExpression) != nil }),
-              names.allSatisfy({ !$0.isEmpty && !$0.hasPrefix("-") && $0.rangeOfCharacter(from: .controlCharacters) == nil }),
-              Set(names).count == names.count else { throw CloudError("Invalid model name or voice list.") }
+        guard
+            models.allSatisfy({
+                $0.range(
+                    of: #"^[A-Za-z0-9][A-Za-z0-9_.-]*(/[A-Za-z0-9][A-Za-z0-9_.-]*)?(:[A-Za-z0-9_.-]+)?\z"#,
+                    options: .regularExpression) != nil
+            }),
+            names.allSatisfy({
+                !$0.isEmpty && !$0.hasPrefix("-") && $0.rangeOfCharacter(from: .controlCharacters) == nil
+            }),
+            Set(names).count == names.count
+        else { throw CloudError("Invalid model name or voice list.") }
         if let format, !["mp3", "wav", "pcm"].contains(format) {
             throw CloudError("Use mp3, wav or pcm for the audio format.")
         }
@@ -86,17 +99,20 @@ struct SpeechProfile {
         if let format {
             options.append(.init(id: "format", name: "Audio format", choices: [.init(format, format)]))
         }
-        let label = id == provider.rawValue ? provider.name : "\(provider.name) · \(id.dropFirst(provider.rawValue.count + 1))"
+        let label =
+            id == provider.rawValue ? provider.name : "\(provider.name) · \(id.dropFirst(provider.rawValue.count + 1))"
         self.provider = provider
-        manifest = AdapterManifest(version: 1, id: id, name: label, models: choices, voices: offered,
-                                   speed: nil, features: ["stream", "barge-in", "dry-run"], options: options)
+        manifest = AdapterManifest(
+            version: 1, id: id, name: label, models: choices, voices: offered,
+            speed: nil, features: ["stream", "barge-in", "dry-run"], options: options)
     }
 
     init(directory: URL) throws {
         let id = directory.lastPathComponent
         guard let provider = Provider(rawValue: String(id.prefix { $0 != "-" })),
-              let engine = AdapterCatalog.installed(id, in: directory.deletingLastPathComponent()),
-              !engine.models.isEmpty else { throw CloudError("Invalid cloud adapter installation.") }
+            let engine = AdapterCatalog.installed(id, in: directory.deletingLastPathComponent()),
+            !engine.models.isEmpty
+        else { throw CloudError("Invalid cloud adapter installation.") }
         self.provider = provider
         self.manifest = engine.manifest
     }
@@ -113,8 +129,9 @@ struct SpeechProfile {
             throw CloudError("Adapter already exists. Move it aside or use a different --id.")
         }
         try files.createDirectory(at: root, withIntermediateDirectories: true)
-        try files.createDirectory(at: directory, withIntermediateDirectories: false,
-                                  attributes: [.posixPermissions: 0o700])
+        try files.createDirectory(
+            at: directory, withIntermediateDirectories: false,
+            attributes: [.posixPermissions: 0o700])
         defer { try? files.removeItem(at: directory) }
         try data.write(to: directory.appendingPathComponent("adapter.json"))
         try files.copyItem(at: binary, to: directory.appendingPathComponent("speak"))

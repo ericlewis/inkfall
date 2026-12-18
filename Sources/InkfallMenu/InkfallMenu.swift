@@ -1,6 +1,7 @@
 import SwiftUI
+
 #if SWIFT_PACKAGE
-import InkfallCore
+    import InkfallCore
 #endif
 
 struct InkfallMenu: View {
@@ -94,7 +95,8 @@ private struct SettingsSection: View {
             }
             if !model.selection.engine.options.isEmpty || model.selection.engine.supportsChunks {
                 Divider().padding(.leading, 36)
-                let detail = model.selection.engine.supportsChunks
+                let detail =
+                    model.selection.engine.supportsChunks
                     ? (model.mode == "stream" ? "Stream chunks" : "Whole lines") : "Adapter settings"
                 MenuRow(icon: "slider.horizontal.3", title: "Options", detail: detail) {
                     AdapterOptionsMenu(model: model)
@@ -119,7 +121,9 @@ private struct SettingsSection: View {
                     .labelsVisibility(.hidden)
                     .disabled(!model.canUseVoiceBargeIn)
                     .accessibilityHint("Early stops require verified headphones. Speakers use new requests.")
-                    .help("Experimental, for this launch. Use Skydive’s speaking indicator with verified headphones. Speakers and unknown outputs wait for a new request.")
+                    .help(
+                        "Experimental, for this launch. Use Skydive’s speaking indicator with verified headphones. Speakers and unknown outputs wait for a new request."
+                    )
             }
             Divider().padding(.leading, 36)
             MenuRow(icon: "link", title: "Auto-connect", detail: "Connect when Skydive opens") {
@@ -130,20 +134,25 @@ private struct SettingsSection: View {
             }
             Divider().padding(.leading, 36)
             MenuRow(icon: "bell", title: "Notifications", detail: "Errors and voice fallback") {
-                Toggle("Notifications", isOn: Binding(
-                    get: { model.alertsEnabled },
-                    set: { enabled in Task { await model.setAlertsEnabled(enabled) } }
-                ))
+                Toggle(
+                    "Notifications",
+                    isOn: Binding(
+                        get: { model.alertsEnabled },
+                        set: { enabled in Task { await model.setAlertsEnabled(enabled) } }
+                    )
+                )
                 .toggleStyle(.switch)
                 .labelsVisibility(.hidden)
                 .disabled(model.requestingAlerts)
             }
             if !model.active {
-                Label("Live capture uses LLDB and can pause or freeze Skydive.", systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 14)
+                Label(
+                    "Live capture uses LLDB and can pause or freeze Skydive.", systemImage: "exclamationmark.triangle"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 14)
             }
         }
     }
@@ -159,7 +168,9 @@ private struct MenuFooter: View {
                 model.stopSpeaking()
             }
             .disabled(!previewing && (!model.ready || model.muted))
-            .help(previewing ? "Stop the sample and keep reply playback enabled." : "Silence this reply until the next request.")
+            .help(
+                previewing
+                    ? "Stop the sample and keep reply playback enabled." : "Silence this reply until the next request.")
             Spacer()
             Button("Quit Inkfall") {
                 model.disconnect()
@@ -238,16 +249,21 @@ private struct AdapterOptionsMenu: View {
     var body: some View {
         Menu("Configure") {
             if model.selection.engine.supportsChunks {
-                Toggle("Stream chunks", isOn: Binding(
-                    get: { model.mode == "stream" },
-                    set: model.setStreaming
-                ))
+                Toggle(
+                    "Stream chunks",
+                    isOn: Binding(
+                        get: { model.mode == "stream" },
+                        set: model.setStreaming
+                    ))
             }
             ForEach(model.selection.engine.options) { option in
-                Picker(option.name, selection: Binding(
-                    get: { model.selection.settings[option.id] ?? "" },
-                    set: { model.setOption(option.id, value: $0) }
-                )) {
+                Picker(
+                    option.name,
+                    selection: Binding(
+                        get: { model.selection.settings[option.id] ?? "" },
+                        set: { model.setOption(option.id, value: $0) }
+                    )
+                ) {
                     ForEach(option.choices) { value in
                         Text(value.name).tag(value.id)
                     }
@@ -285,10 +301,12 @@ private struct FallbackVoiceMenu: View {
     }
 
     private func fallbackChoice(_ title: String, value: String?) -> some View {
-        Toggle(isOn: Binding(
-            get: { model.fallbackVoice == value },
-            set: { _ in model.setFallback(value) }
-        )) {
+        Toggle(
+            isOn: Binding(
+                get: { model.fallbackVoice == value },
+                set: { _ in model.setFallback(value) }
+            )
+        ) {
             Text(verbatim: title)
         }
     }
@@ -397,13 +415,15 @@ private struct VoiceMenu: View {
         voice: String,
         action: @escaping () -> Void
     ) -> some View {
-        Toggle(isOn: Binding(
-            get: {
-                let selected = model.selection
-                return selected.engine == engine && selected.model == modelID && selected.voice == voice
-            },
-            set: { _ in action() }
-        )) {
+        Toggle(
+            isOn: Binding(
+                get: {
+                    let selected = model.selection
+                    return selected.engine == engine && selected.model == modelID && selected.voice == voice
+                },
+                set: { _ in action() }
+            )
+        ) {
             Text(verbatim: title)
         }
     }
@@ -416,17 +436,20 @@ private struct SpeedPicker: View {
     var body: some View {
         let selection = model.selection
         let steps = Int((10 * range.lowerBound).rounded())...Int((10 * range.upperBound).rounded())
-        Picker("Speed", selection: Binding(
-            get: { Int(((selection.speed ?? 1) * 10).rounded()) },
-            set: { step in
-                model.useEngine(
-                    selection.engine,
-                    model: selection.model,
-                    voice: selection.voice,
-                    speed: Double(step) / 10
-                )
-            }
-        )) {
+        Picker(
+            "Speed",
+            selection: Binding(
+                get: { Int(((selection.speed ?? 1) * 10).rounded()) },
+                set: { step in
+                    model.useEngine(
+                        selection.engine,
+                        model: selection.model,
+                        voice: selection.voice,
+                        speed: Double(step) / 10
+                    )
+                }
+            )
+        ) {
             ForEach(steps, id: \.self) { step in
                 Text("\(Double(step) / 10, format: .number.precision(.fractionLength(1)))×")
                     .tag(step)

@@ -59,11 +59,13 @@ final class EventTrace {
             resetTokens()
             requests.removeAll()
         }
-        if trace, ["session.created", "session.closed", "input.accepted", "memory.update", "annotations.clear"]
-            .contains(eventType), reserve() {
+        if trace,
+            ["session.created", "session.closed", "input.accepted", "memory.update", "annotations.clear"]
+                .contains(eventType), reserve()
+        {
             var summary: EventObject = [
                 "session": session, "monotonic_ns": DispatchTime.now().uptimeNanoseconds, "event_type": eventType,
-                "has_submission_id": (eventType == "input.accepted" ? event["submission_id"] != nil : nil) as Any
+                "has_submission_id": (eventType == "input.accepted" ? event["submission_id"] != nil : nil) as Any,
             ]
             if eventType == "memory.update" { describeMemory(event["update"] as? EventObject ?? [:], in: &summary) }
             log("event trace: " + json(summary))
@@ -126,7 +128,7 @@ final class EventTrace {
             "last_append_prefix_of_ready": prefix(prior.last) as Any,
             "prior_has_colon": joined.map { _ in suffix != nil } as Any,
             "prior_after_colon_chars": suffix?.unicodeScalars.count as Any,
-            "prior_after_colon_prefix_of_ready": prefix(suffix) as Any
+            "prior_after_colon_prefix_of_ready": prefix(suffix) as Any,
         ]
         log("update trace: " + json(summary))
         if op == "delta", let append { fragments[id, default: []].append(append) }
@@ -158,7 +160,10 @@ final class EventTrace {
         var skipped = 0
         func record(_ text: String?, task: EventObject? = nil) {
             guard let text else { return }
-            guard records.count < 64 else { skipped += 1; return }
+            guard records.count < 64 else {
+                skipped += 1
+                return
+            }
             let length = text.unicodeScalars.count
             var data: EventObject = ["field": task == nil ? "item.user_text" : "task.request", "chars": length]
             if let task {
@@ -194,8 +199,10 @@ final class EventTrace {
 
     private func metadata(_ update: EventObject) -> EventObject {
         let command = update["command"] as? EventObject
-        return ["op": eventName(update["op"]) as Any,
-                "command_type": eventName(command?["type"]) as Any, "tool": eventName(command?["tool"]) as Any]
+        return [
+            "op": eventName(update["op"]) as Any,
+            "command_type": eventName(command?["type"]) as Any, "tool": eventName(command?["tool"]) as Any,
+        ]
     }
 
     private func inspect(_ event: EventObject, eventType: String, updates: [EventObject]) {
@@ -224,7 +231,8 @@ final class EventTrace {
         walk(event, path: "", depth: 0)
         if !matches.isEmpty {
             log("marker paths in \(eventType): " + json(matches))
-            for (index, update) in updates.enumerated() where matches.contains(where: { $0.hasPrefix("updates[\(index)].") }) {
+            for (index, update) in updates.enumerated()
+            where matches.contains(where: { $0.hasPrefix("updates[\(index)].") }) {
                 var details = metadata(update)
                 details["index"] = index
                 details["has_update_id"] = update["id"] != nil

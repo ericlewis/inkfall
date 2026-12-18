@@ -43,9 +43,10 @@ package struct SpeechEngine: Identifiable, Equatable {
         if supportsBargeIn { features.append("barge-in") }
         if supportsDryRun { features.append("dry-run") }
         if supportsChunks { features.append("stream") }
-        return AdapterManifest(version: 1, id: id, name: name, models: models, voices: voices,
-                               speed: speedRange.map { .init(min: $0.lowerBound, max: $0.upperBound) },
-                               features: features, options: options)
+        return AdapterManifest(
+            version: 1, id: id, name: name, models: models, voices: voices,
+            speed: speedRange.map { .init(min: $0.lowerBound, max: $0.upperBound) },
+            features: features, options: options)
     }
 
     package func describe(voices: [Choice]? = nil) throws {
@@ -55,16 +56,19 @@ package struct SpeechEngine: Identifiable, Equatable {
     }
 
     package static let say = SpeechEngine(id: "say", name: "macOS", helper: "SaySpeaker", supportsChunks: true)
-    package static let elevenLabs = SpeechEngine(id: "elevenlabs", name: "ElevenLabs",
-                                          helper: "ElevenLabsSpeaker", requiresKey: true)
+    package static let elevenLabs = SpeechEngine(
+        id: "elevenlabs", name: "ElevenLabs",
+        helper: "ElevenLabsSpeaker", requiresKey: true)
     package static let voca = SpeechEngine(
         id: "voca", name: "Voca", helper: "voca/speak",
         models: [Choice("tiny", "Tiny Voca"), Choice("micro", "Micro Voca")],
         // This order is the ONNX voice tensor index.
-        voices: [Choice("a000", "Assistant · Female"), Choice("am6", "Assistant · Male"),
-                 Choice("nf2", "News · Female"), Choice("nm2", "News · Male"),
-                 Choice("sf1", "Story · Female"), Choice("sm3", "Story · Male"),
-                 Choice("pf4", "Promo · Female"), Choice("pm2", "Promo · Male")],
+        voices: [
+            Choice("a000", "Assistant · Female"), Choice("am6", "Assistant · Male"),
+            Choice("nf2", "News · Female"), Choice("nm2", "News · Male"),
+            Choice("sf1", "Story · Female"), Choice("sm3", "Story · Male"),
+            Choice("pf4", "Promo · Female"), Choice("pm2", "Promo · Male"),
+        ],
         speedRange: 0.8...1.5)
     package static let builtIns = [say, voca, elevenLabs]
 
@@ -78,14 +82,17 @@ package struct SpeechEngine: Identifiable, Equatable {
     }
 
     // The first model and voice are the defaults for a catalog-backed engine.
-    package func select(model: String? = nil, voice: String = "", speed: Double? = nil,
-                settings: [String: String] = [:], dryRun: Bool = false) -> SpeechSelection? {
+    package func select(
+        model: String? = nil, voice: String = "", speed: Double? = nil,
+        settings: [String: String] = [:], dryRun: Bool = false
+    ) -> SpeechSelection? {
         if dryRun && !supportsDryRun { return nil }
         if directory != nil, voices.isEmpty, !voice.isEmpty { return nil }
         var resolved: [String: String] = [:]
         for option in options {
             guard let value = settings[option.id] ?? option.choices.first?.id,
-                  option.choices.contains(where: { $0.id == value }) else { return nil }
+                option.choices.contains(where: { $0.id == value })
+            else { return nil }
             resolved[option.id] = value
         }
         guard settings.keys.allSatisfy({ resolved[$0] != nil }) else { return nil }
@@ -93,11 +100,16 @@ package struct SpeechEngine: Identifiable, Equatable {
         if let speed, speedRange?.contains(speed) != true { return nil }
         let chosen = voice.isEmpty ? voices.first?.id ?? "" : voice
         guard chosen.utf8.count <= 256, !chosen.hasPrefix("-"),
-              chosen.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+            chosen.rangeOfCharacter(from: .controlCharacters) == nil
+        else { return nil }
         if !voices.isEmpty && !voices.contains(where: { $0.id == chosen }) { return nil }
-        if requiresKey && !(dryRun && chosen.isEmpty) &&
-            chosen.range(of: #"^[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) == nil { return nil }
-        return SpeechSelection(engine: self, model: model ?? models.first?.id, voice: chosen, speed: speed, settings: resolved)
+        if requiresKey && !(dryRun && chosen.isEmpty)
+            && chosen.range(of: #"^[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) == nil
+        {
+            return nil
+        }
+        return SpeechSelection(
+            engine: self, model: model ?? models.first?.id, voice: chosen, speed: speed, settings: resolved)
     }
 }
 

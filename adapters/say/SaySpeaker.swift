@@ -42,7 +42,8 @@ struct SaySpeaker {
             }
         }
 
-        let stream = SayStream(voice: voice, stream: streamChunks, early: early, bargeIn: bargeIn, dryRun: dryRun) { result in
+        let stream = SayStream(voice: voice, stream: streamChunks, early: early, bargeIn: bargeIn, dryRun: dryRun) {
+            result in
             switch result {
             case .success(let count):
                 if dryRun { fputs("accepted \(count) utterance\(count == 1 ? "" : "s")\n", stderr) }

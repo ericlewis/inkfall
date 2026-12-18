@@ -32,11 +32,13 @@ final class SkydiveMonitor {
         observation = source.observe(keyPath, options: [.initial]) { [weak self] _, _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let pids = Set(read().compactMap { app -> Int32? in
-                    guard app.bundleIdentifier == "com.openai.sky.dive" else { return nil }
-                    let pid = app.processIdentifier
-                    return pid > 0 ? pid : nil
-                }).sorted()
+                let pids = Set(
+                    read().compactMap { app -> Int32? in
+                        guard app.bundleIdentifier == "com.openai.sky.dive" else { return nil }
+                        let pid = app.processIdentifier
+                        return pid > 0 ? pid : nil
+                    }
+                ).sorted()
                 guard pids != self.lastPIDs else { return }
                 self.lastPIDs = pids
                 onChange(pids)

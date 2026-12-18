@@ -16,15 +16,17 @@ private final class FakeSocket: SpeechSocket, @unchecked Sendable {
 
     func send(_ message: Message, completionHandler: @escaping @Sendable (Error?) -> Void) {
         guard case .string(let json) = message else { fatalError("Expected a JSON message.") }
-        let event = try! JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String:Any]
-        let request = event["response"] as! [String:Any]
-        let items = request["input"] as! [[String:Any]]
-        let script = (items[0]["content"] as! [[String:String]])[0]["text"]!
+        let event = try! JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any]
+        let request = event["response"] as! [String: Any]
+        let items = request["input"] as! [[String: Any]]
+        let script = (items[0]["content"] as! [[String: String]])[0]["text"]!
         precondition(items.count == 1 && request["conversation"] as? String == "none")
         inputs.append(script)
         let pcm = Data(repeating: UInt8(inputs.count), count: 4096).base64EncodedString()
-        replies = [.string(#"{"type":"response.created"}"#),
-                   .string(#"{"type":"response.output_audio.delta","delta":"\#(pcm)"}"#)]
+        replies = [
+            .string(#"{"type":"response.created"}"#),
+            .string(#"{"type":"response.output_audio.delta","delta":"\#(pcm)"}"#),
+        ]
         if script != "first" {
             replies.append(.string(#"{"type":"response.done","response":{"status":"completed"}}"#))
         }
@@ -32,8 +34,7 @@ private final class FakeSocket: SpeechSocket, @unchecked Sendable {
     }
 
     func receive(completionHandler: @escaping @Sendable (Result<Message, Error>) -> Void) {
-        if replies.isEmpty { hanging = completionHandler }
-        else { completionHandler(.success(replies.removeFirst())) }
+        if replies.isEmpty { hanging = completionHandler } else { completionHandler(.success(replies.removeFirst())) }
     }
 }
 
@@ -69,7 +70,8 @@ final class Fixture: URLProtocol {
     override func stopLoading() {}
     override func startLoading() {
         let url = request.url!
-        precondition(url.scheme == "https" && ["api.openai.com", "openrouter.ai", "router.huggingface.co"].contains(url.host))
+        precondition(
+            url.scheme == "https" && ["api.openai.com", "openrouter.ai", "router.huggingface.co"].contains(url.host))
         precondition(url.absoluteString.hasSuffix("/audio/speech") && request.httpMethod == "POST")
         precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer fake-secret")
         precondition(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
@@ -82,8 +84,9 @@ final class Fixture: URLProtocol {
         let text = body["input"] as! String
         Self.sent.append(text)
         Self.body = body
-        let response = HTTPURLResponse(url: url, statusCode: Self.httpStatus, httpVersion: nil,
-                                       headerFields: ["Content-Type": Self.mime])!
+        let response = HTTPURLResponse(
+            url: url, statusCode: Self.httpStatus, httpVersion: nil,
+            headerFields: ["Content-Type": Self.mime])!
         if Self.httpStatus == 302 {
             let next = URLRequest(url: URL(string: "https://other.invalid/speech")!)
             client!.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
@@ -110,7 +113,10 @@ final class Fixture: URLProtocol {
 @main
 enum CloudTests {
     static func mustFail(_ block: () throws -> Void) {
-        do { try block(); preconditionFailure("accepted invalid input") } catch {}
+        do {
+            try block()
+            preconditionFailure("accepted invalid input")
+        } catch {}
     }
 
     static func credentials() throws {
@@ -140,10 +146,11 @@ enum CloudTests {
         let req = try hf.selection(model: nil, voice: nil, format: nil)
         let request = try req.request(key: "fake-key", text: "A test.")
         precondition(request.url?.absoluteString == "https://router.huggingface.co/v1/audio/speech")
-        let object = try JSONDecoder().decode([String:String].self, from: request.httpBody!)
-        precondition(object == ["model":"Org/custom-tts:provider", "input":"A test."])
-        let router = try SpeechProfile(provider: .openrouter, model: "provider/tts:free",
-                                     voices: ["en-US-Harper:voice"], format: "wav")
+        let object = try JSONDecoder().decode([String: String].self, from: request.httpBody!)
+        precondition(object == ["model": "Org/custom-tts:provider", "input": "A test."])
+        let router = try SpeechProfile(
+            provider: .openrouter, model: "provider/tts:free",
+            voices: ["en-US-Harper:voice"], format: "wav")
         let selected = try router.selection(model: "tts-free", voice: "voice-1", format: "wav")
         precondition(selected.voice == "en-US-Harper:voice" && selected.model == "provider/tts:free")
         mustFail { _ = try router.selection(model: nil, voice: "other", format: "wav") }
@@ -151,10 +158,12 @@ enum CloudTests {
         mustFail { _ = try SpeechProfile(provider: .hf, id: "../../other") }
         mustFail { _ = try SpeechProfile(provider: .hf, model: "https://example.invalid") }
         mustFail { _ = try req.request(key: "fake\nsecret", text: "test") }
-        let hfCatalog = #"[{"id":"test/first","inferenceProviderMapping":[{"provider":"one","task":"text-to-speech","status":"live"}]},{"id":"test/second","inferenceProviderMapping":[{"provider":"two","task":"text-to-speech","status":"offline"}]}]"#
+        let hfCatalog =
+            #"[{"id":"test/first","inferenceProviderMapping":[{"provider":"one","task":"text-to-speech","status":"live"}]},{"id":"test/second","inferenceProviderMapping":[{"provider":"two","task":"text-to-speech","status":"offline"}]}]"#
         let hfModels = try Catalog.decode(Data(hfCatalog.utf8), provider: .hf)
         precondition(hfModels.map(\.id) == ["test/first"])
-        let orCatalog = #"{"data":[{"id":"provider/tts","output_modalities":[{"type":"speech","supported_parameters":{"voice":{"values":["alice"]},"response_format":{"values":["wav"]}}}]}]}"#
+        let orCatalog =
+            #"{"data":[{"id":"provider/tts","output_modalities":[{"type":"speech","supported_parameters":{"voice":{"values":["alice"]},"response_format":{"values":["wav"]}}}]}]}"#
         let models = try Catalog.decode(Data(orCatalog.utf8), provider: .openrouter)
         precondition(models.count == 1 && models[0].voices == ["alice"] && models[0].formats == ["wav"])
     }
@@ -165,21 +174,25 @@ enum CloudTests {
         precondition(req.url?.absoluteString == "wss://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini")
         precondition(req.httpBody == nil && req.value(forHTTPHeaderField: "Authorization") == "Bearer fake-key")
         let text = "A \"quoted\" line\n多言語"
-        let event = try JSONSerialization.jsonObject(with: Data(realtime.event(text: text).utf8)) as! [String:Any]
-        let response = event["response"] as! [String:Any]
-        let items = response["input"] as! [[String:Any]]
-        let content = items[0]["content"] as! [[String:String]]
-        let output = (response["audio"] as! [String:Any])["output"] as! [String:Any]
+        let event = try JSONSerialization.jsonObject(with: Data(realtime.event(text: text).utf8)) as! [String: Any]
+        let response = event["response"] as! [String: Any]
+        let items = response["input"] as! [[String: Any]]
+        let content = items[0]["content"] as! [[String: String]]
+        let output = (response["audio"] as! [String: Any])["output"] as! [String: Any]
         precondition(output["voice"] as? String == "cedar")
         precondition(event["type"] as? String == "response.create" && response["conversation"] as? String == "none")
-        precondition(content == [["type":"input_text","text":text]])
-        let delta = try SpeechRequest.Frame.decode(Data(#"{"type":"response.output_audio.delta","delta":"AQIDBA=="}"#.utf8))
-        precondition(delta == .audio(Data([1,2,3,4])))
-        let done = try SpeechRequest.Frame.decode(Data(#"{"type":"response.done","response":{"status":"completed"}}"#.utf8))
+        precondition(content == [["type": "input_text", "text": text]])
+        let delta = try SpeechRequest.Frame.decode(
+            Data(#"{"type":"response.output_audio.delta","delta":"AQIDBA=="}"#.utf8))
+        precondition(delta == .audio(Data([1, 2, 3, 4])))
+        let done = try SpeechRequest.Frame.decode(
+            Data(#"{"type":"response.done","response":{"status":"completed"}}"#.utf8))
         precondition(done == .done)
-        for frame in [#"{"type":"response.output_audio.delta","delta":"!"}"#,
-                      #"{"type":"error","message":"private"}"#,
-                      #"{"type":"response.done","response":{"status":"cancelled"}}"#] {
+        for frame in [
+            #"{"type":"response.output_audio.delta","delta":"!"}"#,
+            #"{"type":"error","message":"private"}"#,
+            #"{"type":"response.done","response":{"status":"cancelled"}}"#,
+        ] {
             mustFail { _ = try SpeechRequest.Frame.decode(Data(frame.utf8)) }
         }
     }
@@ -188,7 +201,9 @@ enum CloudTests {
         for provider in [Provider.hf, .openrouter] {
             let request = try SpeechProfile(provider: provider).selection(model: nil, voice: nil, format: nil)
             let transport = Fixture.transport(request)
-            for (status, mime) in [(200, "audio/mpeg"), (403,"text/plain"), (200,"application/json"), (302,"audio/wav")] {
+            for (status, mime) in [
+                (200, "audio/mpeg"), (403, "text/plain"), (200, "application/json"), (302, "audio/wav"),
+            ] {
                 Fixture.httpStatus = status
                 Fixture.mime = mime
                 var data = Data()
@@ -205,7 +220,9 @@ enum CloudTests {
                     precondition(failure == nil && data.count == 4100)
                 } else {
                     precondition(data.isEmpty && failure != nil)
-                    precondition(!failure!.localizedDescription.contains("secret") && !failure!.localizedDescription.contains("private"))
+                    precondition(
+                        !failure!.localizedDescription.contains("secret")
+                            && !failure!.localizedDescription.contains("private"))
                 }
             }
         }
@@ -221,7 +238,8 @@ enum CloudTests {
         let speech = try SpeechProfile(provider: .openai).selection(model: "gpt-4o-mini-tts", voice: nil, format: nil)
         var stream: CloudStream!
         let result: Int = try await withCheckedThrowingContinuation { completion in
-            stream = CloudStream(request: speech, transport: Fixture.transport(speech), stream: true, bargeIn: bargeIn) {
+            stream = CloudStream(request: speech, transport: Fixture.transport(speech), stream: true, bargeIn: bargeIn)
+            {
                 completion.resume(with: $0)
             }
             PCMPlayer.onFirst = {
@@ -235,7 +253,7 @@ enum CloudTests {
             stream.accept(#"{"type":"assistant_response","id":"a","text":"first"}"#)
             stream.accept(#"{"type":"assistant_response","id":"b","text":"queued"}"#)
         }
-        let expected = bargeIn ? ["first","Third.","Last."] : ["first","queued","Third.","Last."]
+        let expected = bargeIn ? ["first", "Third.", "Last."] : ["first", "queued", "Third.", "Last."]
         precondition(result == expected.count && Fixture.sent == expected)
         precondition(PCMPlayer.samples.allSatisfy { $0.count.isMultiple(of: 2) })
         // URLSession is allowed to coalesce or split the two fixture writes.
@@ -272,9 +290,9 @@ enum CloudTests {
             stream.accept(#"{"type":"assistant_response","id":"a","text":"first"}"#)
             stream.accept(#"{"type":"assistant_response","id":"b","text":"queued"}"#)
         }
-        precondition(count == 3 && sockets.map(\.inputs) == [["first"],["replacement","next"]])
+        precondition(count == 3 && sockets.map(\.inputs) == [["first"], ["replacement", "next"]])
         precondition(sockets.allSatisfy { $0.state == .completed })
-        precondition(PCMPlayer.samples.map { $0.first! } == [1,1,2])
+        precondition(PCMPlayer.samples.map { $0.first! } == [1, 1, 2])
     }
 
     static func main() async throws {

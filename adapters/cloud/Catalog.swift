@@ -15,8 +15,11 @@ enum Catalog {
         if provider == .hf, let rows = object as? [[String: Any]] {
             return rows.compactMap { row in
                 guard let id = row["id"] as? String,
-                      let routes = row["inferenceProviderMapping"] as? [[String: Any]] else { return nil }
-                let live = routes.filter { $0["task"] as? String == "text-to-speech" && $0["status"] as? String == "live" }
+                    let routes = row["inferenceProviderMapping"] as? [[String: Any]]
+                else { return nil }
+                let live = routes.filter {
+                    $0["task"] as? String == "text-to-speech" && $0["status"] as? String == "live"
+                }
                 guard !live.isEmpty else { return nil }
                 return Model(id: id, providers: live.compactMap { $0["provider"] as? String })
             }
@@ -24,9 +27,10 @@ enum Catalog {
         if provider == .openrouter, let rows = (object as? [String: Any])?["data"] as? [[String: Any]] {
             return rows.compactMap { row in
                 guard let id = row["id"] as? String,
-                      let outputs = row["output_modalities"] as? [[String: Any]],
-                      let speech = outputs.first(where: { $0["type"] as? String == "speech" }),
-                      let parameters = speech["supported_parameters"] as? [String: Any] else { return nil }
+                    let outputs = row["output_modalities"] as? [[String: Any]],
+                    let speech = outputs.first(where: { $0["type"] as? String == "speech" }),
+                    let parameters = speech["supported_parameters"] as? [String: Any]
+                else { return nil }
                 func values(_ name: String) -> [String] {
                     (parameters[name] as? [String: Any])?["values"] as? [String] ?? []
                 }
@@ -42,7 +46,8 @@ enum Catalog {
         case .openai:
             return provider.defaultModels.map { Model(id: $0, voices: provider.defaultVoices, formats: ["pcm"]) }
         case .hf:
-            address = "https://huggingface.co/api/models?pipeline_tag=text-to-speech&inference_provider=all&limit=500&expand=inferenceProviderMapping"
+            address =
+                "https://huggingface.co/api/models?pipeline_tag=text-to-speech&inference_provider=all&limit=500&expand=inferenceProviderMapping"
         case .openrouter:
             address = "https://openrouter.ai/api/v1/audio/speech/models"
         }
@@ -54,7 +59,9 @@ enum Catalog {
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let (data, response) = try await session.data(from: URL(string: address)!)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw CloudError("Cannot read public model catalog.") }
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw CloudError("Cannot read public model catalog.")
+        }
         return try decode(data, provider: provider)
     }
 }

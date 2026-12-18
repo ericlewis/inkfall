@@ -1,6 +1,7 @@
 import Foundation
-@testable import InkfallCaptureCore
 import Testing
+
+@testable import InkfallCaptureCore
 
 private typealias Row = [String: Any]
 
@@ -10,12 +11,18 @@ private final class TrialRun {
         #expect(!data.contains(10))
         let row = try! JSONSerialization.jsonObject(with: data) as! Row
         // No dynamic strings, including hashed text or wire identifiers.
-        let strings = ["sentence_study_command", "sentence_study_summary", "text1", "other_tool",
-                       "cancelled", "superseded", "restarted", "unfinished"]
+        let strings = [
+            "sentence_study_command", "sentence_study_summary", "text1", "other_tool",
+            "cancelled", "superseded", "restarted", "unfinished",
+        ]
         func verify(_ value: Any) {
-            if let object = value as? Row { object.values.forEach(verify) }
-            else if let text = value as? String { #expect(strings.contains(text)) }
-            else { #expect(value is NSNumber || value is NSNull) }
+            if let object = value as? Row {
+                object.values.forEach(verify)
+            } else if let text = value as? String {
+                #expect(strings.contains(text))
+            } else {
+                #expect(value is NSNumber || value is NSNull)
+            }
         }
         verify(row)
         rows.append(row)
@@ -89,8 +96,11 @@ struct SentenceStudyTests {
         run.delta("再见。", 64, id: "five")
         run.ready("再见。你好！", 65, id: "five")
         #expect(run.result(4)["matches"] as? Bool == true)
-        run.study.observe(["command_id": "six", "op": "ready", "append": "Invisible. ",
-                           "command": ["type": "computer.ink", "tool": "text1", "text": "Invisible. "]], at: 70)
+        run.study.observe(
+            [
+                "command_id": "six", "op": "ready", "append": "Invisible. ",
+                "command": ["type": "computer.ink", "tool": "text1", "text": "Invisible. "],
+            ], at: 70)
         #expect(run.result(5)["candidate"] as? Bool == false)
     }
 
@@ -112,8 +122,10 @@ struct SentenceStudyTests {
         run.study.requestStarted()
         run.delta("private-header:Five. ", 70)
         run.study.finish()
-        #expect(run.rows.compactMap { $0["outcome"] as? String } ==
-            ["superseded", "cancelled", "other_tool", "restarted", "unfinished", "unfinished"])
+        #expect(
+            run.rows.compactMap { $0["outcome"] as? String } == [
+                "superseded", "cancelled", "other_tool", "restarted", "unfinished", "unfinished",
+            ])
         #expect(run.rows.compactMap { $0["command"] as? Int } == Array(1...6))
         #expect(run.rows[5]["request"] as? Int == 2 && run.rows[6]["commands"] as? Int == 6)
         for method in ["raw", "after_colon"] {
@@ -128,11 +140,18 @@ struct SentenceStudyTests {
     @Test func reconstructed() {
         let run = TrialRun()
         run.study.requestStarted()
-        run.study.observe(["command_id": "sample", "op": "begin", "command_type": "computer.ink",
-                           "preview": ["tool": "text1", "text": "The bell ra"]], at: 10_000_000)
-        run.study.observe(["command_id": "sample", "op": "delta", "field": "text", "append": "ng. Then "], at: 28_000_000)
-        run.study.observe(["command_id": "sample", "op": "ready",
-                           "command": ["type": "computer.ink", "tool": "text1", "text": "The bell rang. Then silence."]], at: 56_000_000)
+        run.study.observe(
+            [
+                "command_id": "sample", "op": "begin", "command_type": "computer.ink",
+                "preview": ["tool": "text1", "text": "The bell ra"],
+            ], at: 10_000_000)
+        run.study.observe(
+            ["command_id": "sample", "op": "delta", "field": "text", "append": "ng. Then "], at: 28_000_000)
+        run.study.observe(
+            [
+                "command_id": "sample", "op": "ready",
+                "command": ["type": "computer.ink", "tool": "text1", "text": "The bell rang. Then silence."],
+            ], at: 56_000_000)
         let row = run.result(0, "reconstructed")
         #expect(row["lead_ms"] as? Double == 28 && row["matches"] as? Bool == true)
         #expect(row["draft_matches"] as? Bool == true && row["released_matches"] as? Bool == true)

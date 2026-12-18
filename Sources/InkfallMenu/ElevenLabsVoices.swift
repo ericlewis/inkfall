@@ -57,9 +57,11 @@ enum ElevenLabsVoices {
     }
 
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask,
-                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-                        completionHandler: @escaping (URLRequest?) -> Void) {
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
             completionHandler(nil)
         }
     }
@@ -79,9 +81,10 @@ enum ElevenLabsVoices {
     private static func allowedPreview(_ url: URL) -> URL? {
         let path = url.path(percentEncoded: false)
         guard url.scheme?.lowercased() == "https", let host = url.host()?.lowercased(),
-              url.user == nil, url.password == nil, url.port == nil || url.port == 443,
-              url.fragment == nil, !path.isEmpty, !path.hasSuffix("/"), !path.contains("%"),
-              !path.contains("\\"), !path.split(separator: "/").contains("..") else { return nil }
+            url.user == nil, url.password == nil, url.port == nil || url.port == 443,
+            url.fragment == nil, !path.isEmpty, !path.hasSuffix("/"), !path.contains("%"),
+            !path.contains("\\"), !path.split(separator: "/").contains("..")
+        else { return nil }
         if host == "storage.googleapis.com" {
             return url.path().hasPrefix("/eleven-public-prod/") ? url : nil
         }
@@ -98,7 +101,8 @@ enum ElevenLabsVoices {
         do {
             let (bytes, response) = try await session.bytes(from: url)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-                  http.mimeType?.hasPrefix("audio/") == true || http.mimeType == "application/octet-stream" else {
+                http.mimeType?.hasPrefix("audio/") == true || http.mimeType == "application/octet-stream"
+            else {
                 throw Failure.unavailable
             }
             guard http.expectedContentLength <= limit else { throw Failure.tooLarge }
@@ -116,7 +120,9 @@ enum ElevenLabsVoices {
         }
     }
 
-    static func fetch(key: String, configuration: URLSessionConfiguration = .ephemeral) async throws -> [ElevenLabsVoice] {
+    static func fetch(key: String, configuration: URLSessionConfiguration = .ephemeral) async throws
+        -> [ElevenLabsVoice]
+    {
         try Task.checkCancellation()
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty, key.utf8.count <= 4096, key.utf8.allSatisfy({ (33...126).contains($0) }) else {
@@ -132,7 +138,8 @@ enum ElevenLabsVoices {
         // Default voices can make the first page larger than page_size.
         for _ in 0..<100 {
             try Task.checkCancellation()
-            var url = URLComponents(string: "https://api.elevenlabs.io/v2/voices?page_size=100&include_total_count=false")!
+            var url = URLComponents(
+                string: "https://api.elevenlabs.io/v2/voices?page_size=100&include_total_count=false")!
             if let token {
                 url.queryItems?.append(URLQueryItem(name: "next_page_token", value: token))
                 // An opaque token may contain a literal plus, even in a form-encoded query.
@@ -141,7 +148,8 @@ enum ElevenLabsVoices {
             guard let endpoint = url.url else { throw Failure.invalid }
             var request = URLRequest(url: endpoint)
             request.setValue(key, forHTTPHeaderField: "xi-api-key")
-            let data: Data, response: URLResponse
+            let data: Data
+            let response: URLResponse
             do {
                 (data, response) = try await session.data(for: request)
             } catch {
@@ -162,18 +170,22 @@ enum ElevenLabsVoices {
             for item in page.voices {
                 let id = item.voice_id
                 guard id.range(of: #"^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}\z"#, options: .regularExpression) != nil,
-                      ids.insert(id).inserted else { continue }
+                    ids.insert(id).inserted
+                else { continue }
                 let name = item.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let preview = item.preview_url?.url
-                voices.append(ElevenLabsVoice(id: id, name: name.isEmpty ? id : name,
-                                              category: item.category, labels: item.labels ?? [:],
-                                              previewURL: preview?.absoluteString.contains(key) == true ? nil : preview))
+                voices.append(
+                    ElevenLabsVoice(
+                        id: id, name: name.isEmpty ? id : name,
+                        category: item.category, labels: item.labels ?? [:],
+                        previewURL: preview?.absoluteString.contains(key) == true ? nil : preview))
             }
             try Task.checkCancellation()
             if !page.has_more { return voices }
             guard let next = page.next_page_token, next.utf8.count <= 4096,
-                  !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  !next.contains(key), tokens.insert(next).inserted else {
+                !next.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                !next.contains(key), tokens.insert(next).inserted
+            else {
                 throw Failure.invalid
             }
             token = next

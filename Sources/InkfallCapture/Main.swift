@@ -5,14 +5,14 @@ import InkfallCaptureLLDB
 @main
 enum InkfallCapture {
     static let usage = """
-    Usage: InkfallCapture --discover /path/to/Skydive.app
-           InkfallCapture --unsafe-live [--pid PID] --study-sentences
-           InkfallCapture --unsafe-live [--pid PID] [--early-sentences] [--diagnose] [--diagnose-schema]
-                          [--trace-updates] [--marker PHRASE]
+        Usage: InkfallCapture --discover /path/to/Skydive.app
+               InkfallCapture --unsafe-live [--pid PID] --study-sentences
+               InkfallCapture --unsafe-live [--pid PID] [--early-sentences] [--diagnose] [--diagnose-schema]
+                              [--trace-updates] [--marker PHRASE]
 
-    Live capture attaches LLDB and can pause or freeze Skydive.
-    Study mode outputs metrics only. Diagnostics go to stderr.
-    """
+        Live capture attaches LLDB and can pause or freeze Skydive.
+        Study mode outputs metrics only. Diagnostics go to stderr.
+        """
 
     static func main() {
         signal(SIGPIPE, SIG_IGN)
@@ -38,7 +38,8 @@ enum InkfallCapture {
                 case "--unsafe-live" where !live: live = true
                 case "--pid" where selected == nil:
                     guard let raw = arguments.popFirst(), let pid = Int32(raw), pid > 0,
-                          String(pid) == raw else { invalidArguments() }
+                        String(pid) == raw
+                    else { invalidArguments() }
                     selected = pid
                 case "--study-sentences" where !options.study: options.study = true
                 case "--early-sentences" where !options.early: options.early = true
@@ -58,10 +59,16 @@ enum InkfallCapture {
                 default: invalidArguments()
                 }
             }
-            guard options.voiceControl == nil || (!options.study && !options.early && !options.diagnose &&
-                  !options.schema && !options.trace && options.marker == nil) else { invalidArguments() }
-            guard live, !options.study || (!options.early && !options.diagnose && !options.schema &&
-                  !options.trace && options.marker == nil) else { invalidArguments() }
+            guard
+                options.voiceControl == nil
+                    || (!options.study && !options.early && !options.diagnose && !options.schema && !options.trace
+                        && options.marker == nil)
+            else { invalidArguments() }
+            guard live,
+                !options.study
+                    || (!options.early && !options.diagnose && !options.schema && !options.trace
+                        && options.marker == nil)
+            else { invalidArguments() }
             try capture(selected, options: options)
         } catch {
             var diagnostic = pollfd(fd: STDERR_FILENO, events: Int16(POLLOUT), revents: 0)
@@ -83,8 +90,11 @@ enum InkfallCapture {
             signal(number, { _ in })
             let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
             source.setEventHandler {
-                if number == SIGUSR1 { pipeline.fail("watchdog detected a stalled debugger") }
-                else { pipeline.cancel() }
+                if number == SIGUSR1 {
+                    pipeline.fail("watchdog detected a stalled debugger")
+                } else {
+                    pipeline.cancel()
+                }
             }
             source.resume()
             return source
@@ -95,10 +105,13 @@ enum InkfallCapture {
         let plan = try CapturePlan.discover(executable: executablePath(pid: pid))
         if pipeline.shouldStop { return }
         if options.diagnose {
-            pipeline.log("inkfall: getter +0x\(String(plan.getterOffset, radix: 16)), receive return +0x\(String(plan.callerOffset, radix: 16))")
+            pipeline.log(
+                "inkfall: getter +0x\(String(plan.getterOffset, radix: 16)), receive return +0x\(String(plan.callerOffset, radix: 16))"
+            )
         }
-        do { try DebugSession(pipeline: pipeline).run(pid: pid, plan: plan) }
-        catch { pipeline.fail(error.localizedDescription) }
+        do { try DebugSession(pipeline: pipeline).run(pid: pid, plan: plan) } catch {
+            pipeline.fail(error.localizedDescription)
+        }
         try pipeline.finish()
     }
 }

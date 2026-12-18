@@ -6,7 +6,10 @@ import Observation
 @MainActor
 final class ElevenLabsPreview {
     enum State: Equatable {
-        case idle, loading(String), playing(String), failed(String)
+        case idle
+        case loading(String)
+        case playing(String)
+        case failed(String)
     }
 
     typealias Fetch = @Sendable (URL) async throws -> Data
@@ -20,8 +23,10 @@ final class ElevenLabsPreview {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var replyPlaying = false
 
-    init(fetch: @escaping Fetch = { try await ElevenLabsVoices.sample(at: $0) },
-         play: @escaping Play = SamplePlayer.start) {
+    init(
+        fetch: @escaping Fetch = { try await ElevenLabsVoices.sample(at: $0) },
+        play: @escaping Play = SamplePlayer.start
+    ) {
         self.fetch = fetch
         self.play = play
     }
@@ -56,8 +61,11 @@ final class ElevenLabsPreview {
                     self.stopAudio = nil
                     self.state = success ? .idle : .failed(voice.id)
                 }
-                if current == self.generation, self.state == .playing(voice.id) { self.stopAudio = stop }
-                else { stop() }
+                if current == self.generation, self.state == .playing(voice.id) {
+                    self.stopAudio = stop
+                } else {
+                    stop()
+                }
             } catch {
                 guard let self, current == self.generation else { return }
                 self.download = nil

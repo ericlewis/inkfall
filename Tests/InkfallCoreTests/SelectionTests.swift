@@ -21,8 +21,10 @@ struct SelectionTests {
     @Test func vocaPassesOnlySupportedOptions() {
         let engine = SpeechEngine.voca
         #expect(engine.select()?.arguments == ["--model", "tiny", "--voice", "a000"])
-        #expect(engine.select(model: "micro", voice: "sm3", speed: 1.1)?.arguments ==
-                ["--model", "micro", "--voice", "sm3", "--speed", "1.1"])
+        #expect(
+            engine.select(model: "micro", voice: "sm3", speed: 1.1)?.arguments == [
+                "--model", "micro", "--voice", "sm3", "--speed", "1.1",
+            ])
         #expect(engine.select(voice: "unknown") == nil)
         #expect(engine.select(speed: 1.6) == nil)
     }

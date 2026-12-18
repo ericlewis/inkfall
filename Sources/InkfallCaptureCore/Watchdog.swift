@@ -33,7 +33,8 @@ package final class Watchdog {
         var event = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
         var byte: UInt8 = 0
         guard poll(&event, 1, 2000) == 1, read(fd, &byte, 1) == 1, byte == 82,
-              process.isRunning else {
+            process.isRunning
+        else {
             stop()
             throw CaptureError("independent stall watchdog did not arm")
         }

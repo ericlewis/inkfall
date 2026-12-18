@@ -1,6 +1,7 @@
 import Foundation
+
 #if SWIFT_PACKAGE
-import InkfallCore
+    import InkfallCore
 #endif
 
 private struct SpeechEvent: Decodable {
@@ -10,8 +11,11 @@ private struct SpeechEvent: Decodable {
 
         init(from decoder: Decoder) throws {
             let value = try decoder.singleValueContainer()
-            if let id = try? value.decode(String.self) { self = .string(id) }
-            else { self = .number(try value.decode(Int.self)) }
+            if let id = try? value.decode(String.self) {
+                self = .string(id)
+            } else {
+                self = .number(try value.decode(Int.self))
+            }
         }
     }
 
@@ -30,11 +34,13 @@ struct SpeechQueue {
         var remainder = ""
 
         var sentence: Substring? {
-            guard let end = remainder.indices.first(where: { index in
-                guard ".!?".contains(remainder[index]) else { return false }
-                let next = remainder.index(after: index)
-                return next == remainder.endIndex || remainder[next].isWhitespace
-            }) else { return nil }
+            guard
+                let end = remainder.indices.first(where: { index in
+                    guard ".!?".contains(remainder[index]) else { return false }
+                    let next = remainder.index(after: index)
+                    return next == remainder.endIndex || remainder[next].isWhitespace
+                })
+            else { return nil }
             return remainder[...end]
         }
     }
@@ -65,8 +71,9 @@ struct SpeechQueue {
             return false
         }
         if event.type == "request_started" {
-            guard case let .string(id) = event.id, !id.isEmpty,
-                  event.source == "typed" || event.source == "spoken_summary" else { return false }
+            guard case .string(let id) = event.id, !id.isEmpty,
+                event.source == "typed" || event.source == "spoken_summary"
+            else { return false }
             guard bargeIn || early else { return false }
             completed.formUnion(partials.keys)
             partials.removeAll()
@@ -110,18 +117,25 @@ struct SpeechQueue {
         } else if event.type == "assistant_response" {
             completed.insert(event.id)
             let prefix = partials.removeValue(forKey: event.id)?.queued ?? ""
-            let unsent = text.utf8.starts(with: prefix.utf8)
+            let unsent =
+                text.utf8.starts(with: prefix.utf8)
                 ? String(decoding: text.utf8.dropFirst(prefix.utf8.count), as: UTF8.self) : text
             let trimmed = unsent.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return false }
-            if items.count < limit { items.append((event.id, stream || early ? trimmed : text)) }
-            else { droppedFinals += 1 }
+            if items.count < limit {
+                items.append((event.id, stream || early ? trimmed : text))
+            } else {
+                droppedFinals += 1
+            }
         }
         return false
     }
 
     mutating func next() -> String? {
-        guard !items.isEmpty else { playingID = nil; return nil }
+        guard !items.isEmpty else {
+            playingID = nil
+            return nil
+        }
         let item = items.removeFirst()
         playingID = item.id
         return item.text
@@ -148,9 +162,11 @@ final class SayStream: @unchecked Sendable {
         init(_ message: String) { errorDescription = message }
     }
 
-    init(voice: String? = nil, stream: Bool = false, early: Bool = false, bargeIn: Bool = true, dryRun: Bool = false,
-         executable: URL = URL(fileURLWithPath: "/usr/bin/say"), timeout: TimeInterval = 600,
-         completion: @escaping (Result<Int, SpeechError>) -> Void) {
+    init(
+        voice: String? = nil, stream: Bool = false, early: Bool = false, bargeIn: Bool = true, dryRun: Bool = false,
+        executable: URL = URL(fileURLWithPath: "/usr/bin/say"), timeout: TimeInterval = 600,
+        completion: @escaping (Result<Int, SpeechError>) -> Void
+    ) {
         self.voice = voice
         self.dryRun = dryRun
         self.executable = executable
@@ -197,7 +213,11 @@ final class SayStream: @unchecked Sendable {
         }
         guard closed else { return }
         if queue.droppedChunks > 0 || queue.droppedFinals > 0 {
-            completion(.failure(SpeechError("speech queue dropped \(queue.droppedChunks) chunks and \(queue.droppedFinals) finalized segments")))
+            completion(
+                .failure(
+                    SpeechError(
+                        "speech queue dropped \(queue.droppedChunks) chunks and \(queue.droppedFinals) finalized segments"
+                    )))
         } else {
             completion(.success(count))
         }
@@ -212,8 +232,7 @@ final class SayStream: @unchecked Sendable {
         let done = DispatchGroup()
         done.enter()
         process.terminationHandler = { _ in done.leave() }
-        do { try process.run() }
-        catch {
+        do { try process.run() } catch {
             done.leave()
             return completion(.failure(SpeechError("Could not launch macOS speech.")))
         }

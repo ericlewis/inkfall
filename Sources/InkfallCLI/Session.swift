@@ -1,7 +1,8 @@
 import Foundation
 import OSLog
+
 #if SWIFT_PACKAGE
-import InkfallCore
+    import InkfallCore
 #endif
 
 // A menu session owns one capture process. Settings travel on stdin and
@@ -23,11 +24,15 @@ private struct Control: Decodable {
 
     var selection: SpeechSelection? {
         guard type == "configure", let tts, let engine = SpeechEngine.named(tts),
-              revision == engine.revision, let voice else { return nil }
+            revision == engine.revision, let voice
+        else { return nil }
         if engine.requiresKey {
             guard let api_key, !api_key.isEmpty, api_key.utf8.count <= 4096,
-                  api_key.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
-        } else if api_key != nil { return nil }
+                api_key.rangeOfCharacter(from: .controlCharacters) == nil
+            else { return nil }
+        } else if api_key != nil {
+            return nil
+        }
         if let mode, mode != "complete" && !(mode == "stream" && engine.supportsChunks) { return nil }
         return engine.select(model: model, voice: voice, speed: speed, settings: settings ?? [:])
     }
@@ -110,8 +115,10 @@ final class Session: @unchecked Sendable {
             // No relay for a CLI pipeline. The kernel connects the two helpers.
             let pipe = Pipe()
             try startSpeaker(pipe)
-            do { try startCapture(pipe) }
-            catch { stopSpeaker(); throw error }
+            do { try startCapture(pipe) } catch {
+                stopSpeaker()
+                throw error
+            }
         }
     }
 
@@ -146,15 +153,21 @@ final class Session: @unchecked Sendable {
                 } else if self.playbackToken != 0 {
                     if data.elementsEqual("inkfall: voice baseline".utf8) { self.activity.debug("Orb baseline low") }
                     if data.elementsEqual("inkfall: voice candidate".utf8) { self.activity.debug("Orb flag rose") }
-                    if data.elementsEqual("inkfall: voice ambiguous".utf8) { self.activity.debug("Ambiguous orb, request stops only") }
+                    if data.elementsEqual("inkfall: voice ambiguous".utf8) {
+                        self.activity.debug("Ambiguous orb, request stops only")
+                    }
                 }
             }
             readLines(pipe.fileHandleForReading, limit: 2 << 20) { try self.forward($0) }
         }
         capture = try Child(process) { child in
             self.capture = nil
-            if self.options.service { self.shutdown(child.terminationStatus) }
-            else { self.captureExit = child.terminationStatus; self.finishCLI() }
+            if self.options.service {
+                self.shutdown(child.terminationStatus)
+            } else {
+                self.captureExit = child.terminationStatus
+                self.finishCLI()
+            }
         }
     }
 
@@ -195,11 +208,13 @@ final class Session: @unchecked Sendable {
                 if line.elementsEqual("speaking".utf8) {
                     self.playback(true, output: process.processIdentifier)
                 } else if line.starts(with: "speaking:".utf8), self.options.selection?.engine == .say,
-                          let pid = pid_t(String(decoding: line.dropFirst(9), as: UTF8.self)), pid > 1 {
+                    let pid = pid_t(String(decoding: line.dropFirst(9), as: UTF8.self)), pid > 1
+                {
                     var info = proc_bsdinfo()
                     let size = Int32(MemoryLayout.size(ofValue: info))
-                    let child = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size &&
-                        info.pbi_ppid == process.processIdentifier
+                    let child =
+                        proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size
+                        && info.pbi_ppid == process.processIdentifier
                     self.playback(true, output: child ? pid : nil)
                 }
                 if line.elementsEqual("quiet".utf8) { self.playback(false) }
@@ -208,8 +223,7 @@ final class Session: @unchecked Sendable {
     }
 
     private func startMenuSpeaker() throws {
-        do { try startSpeaker() }
-        catch let error as Failure where options.selection?.engine.directory != nil {
+        do { try startSpeaker() } catch let error as Failure where options.selection?.engine.directory != nil {
             // A changed or missing drop-in invalidates the menu's selection.
             throw error
         } catch {
@@ -226,8 +240,7 @@ final class Session: @unchecked Sendable {
         options.selection = fallback
         options.mode = "complete"
         key = ""
-        do { try startSpeaker() }
-        catch { return shutdown(1, failure: "player_error") }
+        do { try startSpeaker() } catch { return shutdown(1, failure: "player_error") }
         reportFallback = true
     }
 
@@ -281,11 +294,16 @@ final class Session: @unchecked Sendable {
         let event = try JSONDecoder().decode(Event.self, from: line)
         if event.type == "voice_stop" {
             guard let route, playbackToken != 0, event.playback == playbackToken,
-                  let time = event.time, time >= playbackToken else { return }
+                let time = event.time, time >= playbackToken
+            else { return }
             route.confirm { [weak self, weak route] verified in
                 guard let self, let route, self.route === route, self.playbackToken == event.playback,
-                      !self.stopping, self.speaking, self.bargeIn, self.voiceBargeIn else { return }
-                guard verified else { self.monitorPlayback(false); return }
+                    !self.stopping, self.speaking, self.bargeIn, self.voiceBargeIn
+                else { return }
+                guard verified else {
+                    self.monitorPlayback(false)
+                    return
+                }
                 let now = DispatchTime.now().uptimeNanoseconds
                 guard now >= time, now - time < 500_000_000 else { return }
                 self.activity.debug("Voice stop accepted")
@@ -308,8 +326,7 @@ final class Session: @unchecked Sendable {
         // Keep the menu responsive even if playback stalls.
         writer.async {
             defer { self.slots.signal() }
-            do { try input.write(contentsOf: line + Data([10])) }
-            catch {
+            do { try input.write(contentsOf: line + Data([10])) } catch {
                 DispatchQueue.main.async {
                     guard self.input === input else { return }
                     self.speakerFailed()
@@ -319,8 +336,10 @@ final class Session: @unchecked Sendable {
         }
     }
 
-    private func readLines(_ source: FileHandle, limit: Int, onEnd: @escaping @Sendable () -> Void = {},
-                           receive: @escaping @Sendable (Data) throws -> Void) {
+    private func readLines(
+        _ source: FileHandle, limit: Int, onEnd: @escaping @Sendable () -> Void = {},
+        receive: @escaping @Sendable (Data) throws -> Void
+    ) {
         DispatchQueue.global(qos: .userInitiated).async {
             var pending = Data()
             do {
@@ -360,7 +379,8 @@ final class Session: @unchecked Sendable {
     // this queue before any subsequent request or renderer can take over.
     private func monitorPlayback(_ active: Bool) {
         guard active, voiceBargeIn, listening, !muted, !stopping, voiceControl != nil,
-              let outputPID else {
+            let outputPID
+        else {
             route = nil
             setToken(0)
             return
@@ -370,7 +390,10 @@ final class Session: @unchecked Sendable {
         route = watch
         watch.start { [weak self, weak watch] verified in
             guard let self, let watch, self.route === watch else { return }
-            guard verified else { self.monitorPlayback(false); return }
+            guard verified else {
+                self.monitorPlayback(false)
+                return
+            }
             self.setToken(DispatchTime.now().uptimeNanoseconds)
         }
     }
@@ -383,8 +406,7 @@ final class Session: @unchecked Sendable {
             loseVoiceControl()
             return
         }
-        if token != 0 { activity.debug("Voice playback armed") }
-        else { activity.debug("Voice playback disarmed") }
+        if token != 0 { activity.debug("Voice playback armed") } else { activity.debug("Voice playback disarmed") }
     }
 
     private func playback(_ active: Bool, output: pid_t? = nil) {
@@ -405,8 +427,9 @@ final class Session: @unchecked Sendable {
     }
 
     private func sendStatus(_ state: String) {
-        do { try FileHandle.standardOutput.write(contentsOf: Data("{\"state\":\"\(state)\"}\n".utf8)) }
-        catch { shutdown(0) }
+        do { try FileHandle.standardOutput.write(contentsOf: Data("{\"state\":\"\(state)\"}\n".utf8)) } catch {
+            shutdown(0)
+        }
     }
 
     private func stopSpeaker() {

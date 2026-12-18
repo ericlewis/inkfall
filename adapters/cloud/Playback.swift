@@ -29,7 +29,7 @@ final class Playback: NSObject, AVAudioPlayerDelegate {
         let length = pending.count & ~1
         guard length > 0 else { return }
         if pcm == nil {
-            guard !["RIFF","OggS","fLaC","ID3"].contains(where: { pending.starts(with: $0.utf8) }) else {
+            guard !["RIFF", "OggS", "fLaC", "ID3"].contains(where: { pending.starts(with: $0.utf8) }) else {
                 throw CloudError("Expected raw PCM. Check the model’s audio format.")
             }
             pcm = try PCMPlayer()
@@ -76,8 +76,10 @@ final class Playback: NSObject, AVAudioPlayerDelegate {
     private var count = 0
     private let completion: (Result<Int, CloudError>) -> Void
 
-    init(request: SpeechRequest, transport: Transport?, stream: Bool, bargeIn: Bool,
-         completion: @escaping (Result<Int, CloudError>) -> Void) {
+    init(
+        request: SpeechRequest, transport: Transport?, stream: Bool, bargeIn: Bool,
+        completion: @escaping (Result<Int, CloudError>) -> Void
+    ) {
         self.request = request
         self.transport = transport
         self.completion = completion
@@ -127,8 +129,7 @@ final class Playback: NSObject, AVAudioPlayerDelegate {
                 let turn = generation
                 try transport.start(text) { [weak self] data in
                     guard let self, self.generation == turn else { return }
-                    do { try self.playback.append(data) }
-                    catch { self.fail(error) }
+                    do { try self.playback.append(data) } catch { self.fail(error) }
                 } end: { [weak self] error in
                     guard let self, self.generation == turn else { return }
                     if let error { return self.fail(error) }

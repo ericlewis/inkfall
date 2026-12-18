@@ -1,7 +1,8 @@
 import AVFoundation
 import Foundation
+
 #if SWIFT_PACKAGE
-import InkfallCore
+    import InkfallCore
 #endif
 
 private enum PCMError: Error {
@@ -84,10 +85,11 @@ final class PCMPlayer: AudioOutput, @unchecked Sendable {
 
     func append(pcm: Data) throws {
         guard !pcm.isEmpty, pcm.count.isMultiple(of: 2), pcm.count / 2 <= Int(UInt32.max),
-              let buffer = AVAudioPCMBuffer(
+            let buffer = AVAudioPCMBuffer(
                 pcmFormat: format,
                 frameCapacity: AVAudioFrameCount(pcm.count / 2)
-              ), let channel = buffer.floatChannelData?.pointee else {
+            ), let channel = buffer.floatChannelData?.pointee
+        else {
             throw PCMError.invalidAudio
         }
         let frames = pcm.count / 2

@@ -32,10 +32,13 @@ final class SentenceDraft {
         private func endsSentence() -> Bool {
             let tail = String(decoding: bytes.suffix(32), as: UTF8.self)
             guard let token = tail.split(whereSeparator: { $0.isWhitespace || ":“\"(".contains($0) }).last,
-                  token.last?.isLetter == true || token.last?.isNumber == true else {
+                token.last?.isLetter == true || token.last?.isNumber == true
+            else {
                 return false
             }
-            if token.contains("."), token.split(separator: ".").allSatisfy({ $0.count == 1 && $0.first?.isLetter == true }) {
+            if token.contains("."),
+                token.split(separator: ".").allSatisfy({ $0.count == 1 && $0.first?.isLetter == true })
+            {
                 return false
             }
             if token.count == 1 && token.first?.isUppercase == true { return false }
@@ -55,9 +58,10 @@ final class SentenceDraft {
 
     static func accepts(_ begin: EventObject) -> Bool {
         guard begin["op"] as? String == "begin",
-              begin["command_type"] as? String == "computer.ink",
-              let preview = begin["preview"] as? EventObject,
-              preview["tool"] as? String == "text1", begin["append"] == nil else { return false }
+            begin["command_type"] as? String == "computer.ink",
+            let preview = begin["preview"] as? EventObject,
+            preview["tool"] as? String == "text1", begin["append"] == nil
+        else { return false }
         return preview["text"] == nil || preview["text"] is String
     }
 
@@ -116,29 +120,35 @@ final class SentenceStudy {
             for scalar in fragment.unicodeScalars {
                 if raw.observed != nil && afterColon.observed != nil { break }
                 size += scalar.utf8.count
-                guard size <= SentenceDraft.byteLimit else { truncated = true; break }
+                guard size <= SentenceDraft.byteLimit else {
+                    truncated = true
+                    break
+                }
                 raw.accept(scalar, at: nanos)
-                if colon { afterColon.accept(scalar, at: nanos) }
-                else if scalar == ":" { colon = true }
+                if colon { afterColon.accept(scalar, at: nanos) } else if scalar == ":" { colon = true }
             }
         }
     }
 
     private enum Outcome: String {
-        case text1, otherTool = "other_tool", cancelled, superseded, restarted, unfinished
+        case text1
+        case otherTool = "other_tool"
+        case cancelled, superseded, restarted, unfinished
     }
 
     private struct Metrics {
         var counts: [String: Int] = [
             "candidates": 0, "early_matches": 0, "early_corrections": 0, "early_other_tool": 0,
-            "same_time": 0, "cancelled": 0, "superseded": 0, "restarted": 0, "unfinished": 0
+            "same_time": 0, "cancelled": 0, "superseded": 0, "restarted": 0, "unfinished": 0,
         ]
         var sum = 0.0
         var maximum = 0.0
 
         mutating func measure(_ candidate: Candidate, outcome: Outcome, text: String?, ready: UInt64?) -> EventObject {
-            var result: EventObject = ["candidate": candidate.observed != nil, "early": NSNull(),
-                                       "matches": NSNull(), "lead_ms": NSNull()]
+            var result: EventObject = [
+                "candidate": candidate.observed != nil, "early": NSNull(),
+                "matches": NSNull(), "lead_ms": NSNull(),
+            ]
             guard let start = candidate.observed else { return result }
             counts["candidates", default: 0] += 1
             guard let ready else {
@@ -150,13 +160,17 @@ final class SentenceStudy {
             result["early"] = ready > start
             result["lead_ms"] = lead
             if let matches { result["matches"] = matches }
-            if ready <= start { counts["same_time", default: 0] += 1 }
-            else if outcome == .otherTool { counts["early_other_tool", default: 0] += 1 }
-            else if matches == true {
+            if ready <= start {
+                counts["same_time", default: 0] += 1
+            } else if outcome == .otherTool {
+                counts["early_other_tool", default: 0] += 1
+            } else if matches == true {
                 counts["early_matches", default: 0] += 1
                 sum += lead
                 maximum = max(maximum, lead)
-            } else { counts["early_corrections", default: 0] += 1 }
+            } else {
+                counts["early_corrections", default: 0] += 1
+            }
             return result
         }
 
@@ -187,7 +201,8 @@ final class SentenceStudy {
 
     func observe(_ update: EventObject, at nanos: UInt64, confirmed: Bool = true) {
         guard !finished, let id = EventID(update["command_id"]), let op = update["op"] as? String,
-              !completed.contains(id) else { return }
+            !completed.contains(id)
+        else { return }
         if op == "begin", let previous = active.removeValue(forKey: id) { record(previous, .restarted) }
         if active[id] == nil {
             // Bound retained identifiers as well as text. Never measure a later
@@ -197,8 +212,15 @@ final class SentenceStudy {
             case .text(let bytes): idSize = bytes.count
             case .integer(let digits): idSize = digits.utf8.count
             }
-            guard idSize <= 256, active.count + completed.count < 4096 else { skipped += 1; return }
-            guard active.count < 64 else { skipped += 1; completed.insert(id); return }
+            guard idSize <= 256, active.count + completed.count < 4096 else {
+                skipped += 1
+                return
+            }
+            guard active.count < 64 else {
+                skipped += 1
+                completed.insert(id)
+                return
+            }
             commands += 1
             active[id] = Trial(commands)
         }
@@ -211,10 +233,14 @@ final class SentenceStudy {
         }
         active.removeValue(forKey: id)
         completed.insert(id)
-        if op == "cancelled" { record(trial, .cancelled); return }
+        if op == "cancelled" {
+            record(trial, .cancelled)
+            return
+        }
         let command = update["command"] as? EventObject
         if command?["type"] as? String == "computer.ink", command?["tool"] as? String == "text1",
-           let text = command?["text"] as? String {
+            let text = command?["text"] as? String
+        {
             record(trial, .text1, text: text, ready: nanos)
         } else {
             record(trial, .otherTool, ready: nanos)
@@ -241,10 +267,12 @@ final class SentenceStudy {
                 }
             }
         }
-        report(["type": "sentence_study_command", "command": trial.number, "request": request,
-                "outcome": outcome.rawValue, "truncated": limited, "reconstructed": result,
-                "raw": raw.measure(trial.raw, outcome: outcome, text: text, ready: ready),
-                "after_colon": afterColon.measure(trial.afterColon, outcome: outcome, text: text, ready: ready)])
+        report([
+            "type": "sentence_study_command", "command": trial.number, "request": request,
+            "outcome": outcome.rawValue, "truncated": limited, "reconstructed": result,
+            "raw": raw.measure(trial.raw, outcome: outcome, text: text, ready: ready),
+            "after_colon": afterColon.measure(trial.afterColon, outcome: outcome, text: text, ready: ready),
+        ])
     }
 
     private func discard(_ reason: Outcome) {
@@ -270,9 +298,11 @@ final class SentenceStudy {
         guard !finished else { return }
         finished = true
         endSession()
-        report(["type": "sentence_study_summary", "requests": requests, "commands": commands,
-                "outcomes": outcomes, "truncated_commands": truncated, "skipped_updates": skipped,
-                "raw": raw.summary, "after_colon": afterColon.summary, "reconstructed": reconstructed.summary])
+        report([
+            "type": "sentence_study_summary", "requests": requests, "commands": commands,
+            "outcomes": outcomes, "truncated_commands": truncated, "skipped_updates": skipped,
+            "raw": raw.summary, "after_colon": afterColon.summary, "reconstructed": reconstructed.summary,
+        ])
     }
 
     private func report(_ metadata: EventObject) {

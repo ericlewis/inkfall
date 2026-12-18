@@ -1,6 +1,7 @@
 import Foundation
-@testable import InkfallMenuKit
 import Testing
+
+@testable import InkfallMenuKit
 
 private final class FakeApp: NSObject, RunningApplicationInfo {
     let bundleIdentifier: String?
@@ -31,8 +32,10 @@ struct MonitorTests {
             changes.append($0)
         }
         #expect(changes == [[]])
-        workspace.runningApplications = [FakeApp(-1), FakeApp(0), FakeApp(90, bundle: nil),
-                                         FakeApp(1, bundle: "com.openai.sky.dive.helper")]
+        workspace.runningApplications = [
+            FakeApp(-1), FakeApp(0), FakeApp(90, bundle: nil),
+            FakeApp(1, bundle: "com.openai.sky.dive.helper"),
+        ]
         workspace.runningApplications = [FakeApp(9)]
         workspace.runningApplications = [FakeApp(9), FakeApp(2), FakeApp(9)]
         workspace.runningApplications = [FakeApp(2), FakeApp(9)]

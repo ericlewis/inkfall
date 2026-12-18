@@ -20,12 +20,14 @@ package struct ImageSite {
         for index in 0..<target.GetNumModules() {
             let module = target.GetModuleAtIndex(index)
             guard let id = module.__GetUUIDStringUnsafe(),
-                  String(cString: id).replacingOccurrences(of: "-", with: "").uppercased() == uuid else { continue }
+                String(cString: id).replacingOccurrences(of: "-", with: "").uppercased() == uuid
+            else { continue }
             var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
             let count = Int(module.GetFileSpec().GetPath(&buffer, buffer.count))
             guard count > 0, count < buffer.count,
-                  let name = String(validating: buffer.prefix(count).map(UInt8.init(bitPattern:)), as: UTF8.self),
-                  URL(fileURLWithPath: name).resolvingSymlinksInPath().path == path.path else { continue }
+                let name = String(validating: buffer.prefix(count).map(UInt8.init(bitPattern:)), as: UTF8.self),
+                URL(fileURLWithPath: name).resolvingSymlinksInPath().path == path.path
+            else { continue }
             let base = module.GetObjectFileHeaderAddress().GetLoadAddress(target)
             guard result == nil, base != UInt64.max, offset < UInt64.max - base else {
                 throw CaptureError("invalid or ambiguous image address for \(path.lastPathComponent)")
@@ -49,20 +51,23 @@ package struct CaptureSites {
     }
 
     #if DEBUG
-    package init(getter: ImageSite, caller: ImageSite, meter: MeterSites? = nil) {
-        self.getter = getter
-        self.caller = caller
-        self.meter = meter
-    }
+        package init(getter: ImageSite, caller: ImageSite, meter: MeterSites? = nil) {
+            self.getter = getter
+            self.caller = caller
+            self.meter = meter
+        }
     #endif
 }
 
 package enum CapturePacket {
     package static let limit = 256 * 1024
-    case skip, invalid, bytes(Data)
+    case skip, invalid
+    case bytes(Data)
 
-    package static func read(expected: UInt64, register: (String, UInt64) -> UInt64,
-                             copy: (UInt64, Int) -> Data?) -> CapturePacket {
+    package static func read(
+        expected: UInt64, register: (String, UInt64) -> UInt64,
+        copy: (UInt64, Int) -> Data?
+    ) -> CapturePacket {
         let caller = register("lr", 0)
         guard caller != 0 else { return .invalid }
         guard caller == expected else { return .skip }
@@ -71,30 +76,34 @@ package enum CapturePacket {
         guard count > 0 && count <= limit else { return .skip }
         let address = register("x2", 0)
         guard address != 0, let data = copy(address, Int(count)),
-              data.count == count else { return .invalid }
+            data.count == count
+        else { return .invalid }
         return .bytes(data)
     }
 
     static func read(frame: lldb.SBFrame, process: inout lldb.SBProcess, expected: UInt64) -> CapturePacket {
         var frame = frame
-        return read(expected: expected, register: { name, fallback in
-            var value = frame.FindRegister(name)
-            return value.GetValueAsUnsigned(fallback)
-        }, copy: { address, count in
-            var data = Data(count: count)
-            var error = lldb.SBError()
-            let size = data.withUnsafeMutableBytes { bytes in
-                process.ReadMemory(address, bytes.baseAddress, count, &error)
-            }
-            return size == count && error.Success() ? data : nil
-        })
+        return read(
+            expected: expected,
+            register: { name, fallback in
+                var value = frame.FindRegister(name)
+                return value.GetValueAsUnsigned(fallback)
+            },
+            copy: { address, count in
+                var data = Data(count: count)
+                var error = lldb.SBError()
+                let size = data.withUnsafeMutableBytes { bytes in
+                    process.ReadMemory(address, bytes.baseAddress, count, &error)
+                }
+                return size == count && error.Success() ? data : nil
+            })
     }
 }
 
 package struct DebugSession {
     package let pipeline: Pipeline
     #if DEBUG
-    package var duringStop: (() -> Void)?
+        package var duringStop: (() -> Void)?
     #endif
 
     package init(pipeline: Pipeline) {
@@ -111,23 +120,28 @@ package struct DebugSession {
     }
 
     #if DEBUG
-    // Test builds launch their own child and verify its executable. No
-    // alternate target selection is compiled into the distributed helper.
-    package func test(child: Process, sites: CaptureSites, alive: () -> Bool, pulse: () throws -> Void,
-                      preflight: () throws -> Void = {}) throws {
-        let pid = child.processIdentifier
-        try monitor(pid: pid, sites: sites, alive: alive, pulse: pulse) {
-            guard child.isRunning, getpid() != pid,
-                  try executablePath(pid: pid).path == sites.caller.path.path else {
-                throw CaptureError("fixture identity changed")
+        // Test builds launch their own child and verify its executable. No
+        // alternate target selection is compiled into the distributed helper.
+        package func test(
+            child: Process, sites: CaptureSites, alive: () -> Bool, pulse: () throws -> Void,
+            preflight: () throws -> Void = {}
+        ) throws {
+            let pid = child.processIdentifier
+            try monitor(pid: pid, sites: sites, alive: alive, pulse: pulse) {
+                guard child.isRunning, getpid() != pid,
+                    try executablePath(pid: pid).path == sites.caller.path.path
+                else {
+                    throw CaptureError("fixture identity changed")
+                }
+                try preflight()
             }
-            try preflight()
         }
-    }
     #endif
 
-    private func monitor(pid: Int32, sites: CaptureSites, alive: () -> Bool, pulse: () throws -> Void,
-                         verify: () throws -> Void) throws {
+    private func monitor(
+        pid: Int32, sites: CaptureSites, alive: () -> Bool, pulse: () throws -> Void,
+        verify: () throws -> Void
+    ) throws {
         lldb.SBDebugger.Initialize()
         defer { lldb.SBDebugger.Terminate() }
         var debugger = lldb.SBDebugger.Create(false)
@@ -200,7 +214,8 @@ package struct DebugSession {
             if state == lldb.eStateExited || state == lldb.eStateDetached { break }
             if state == lldb.eStateCrashed { throw CaptureError("Skydive crashed, detaching") }
             guard state == lldb.eStateStopped,
-                  lldb.SBProcess.GetStateFromEvent(event) == lldb.eStateStopped else { continue }
+                lldb.SBProcess.GetStateFromEvent(event) == lldb.eStateStopped
+            else { continue }
 
             let started = DispatchTime.now().uptimeNanoseconds
             meter?.beginStop()
@@ -226,7 +241,7 @@ package struct DebugSession {
             }
             let voiceStop = meter?.advance(at: started)
             #if DEBUG
-            duringStop?()
+                duringStop?()
             #endif
             guard process.Continue().Success() || process.GetState() == lldb.eStateRunning else {
                 throw CaptureError("LLDB could not resume Skydive")

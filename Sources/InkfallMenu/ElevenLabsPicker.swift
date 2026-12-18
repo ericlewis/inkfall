@@ -1,6 +1,7 @@
 import SwiftUI
+
 #if SWIFT_PACKAGE
-import InkfallCore
+    import InkfallCore
 #endif
 
 struct ElevenLabsPicker: View {
@@ -54,15 +55,17 @@ struct ElevenLabsPicker: View {
                 .disabled(isLoading)
             }
             HStack {
-                SecureField(saved ? "Using saved key" : model.hasActiveKey ? "Using current key" : "API key", text: $key)
-                    .onSubmit { if !manual && hasKey && !isLoading { submit(.browse) } }
-                    .onChange(of: key) {
-                        cancelLoad()
-                        listKey = nil
-                        voices = []
-                        selected = nil
-                        query = ""
-                    }
+                SecureField(
+                    saved ? "Using saved key" : model.hasActiveKey ? "Using current key" : "API key", text: $key
+                )
+                .onSubmit { if !manual && hasKey && !isLoading { submit(.browse) } }
+                .onChange(of: key) {
+                    cancelLoad()
+                    listKey = nil
+                    voices = []
+                    selected = nil
+                    query = ""
+                }
                 if !manual {
                     Button(voices.isEmpty ? "Load Voices" : "Refresh") { submit(.browse) }
                         .disabled(!hasKey || isLoading)
@@ -95,12 +98,14 @@ struct ElevenLabsPicker: View {
             } else if !manual && !voices.isEmpty {
                 results
             }
-            Text(model.speaking
-                 ? "Previews are unavailable during reply playback. Using ElevenLabs may incur charges."
-                 : "Previews play recorded samples. Using a voice sends replies to ElevenLabs and may incur charges.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                model.speaking
+                    ? "Previews are unavailable during reply playback. Using ElevenLabs may incur charges."
+                    : "Previews play recorded samples. Using a voice sends replies to ElevenLabs and may incur charges."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Cancel", role: .cancel) {
                     cancelLoad()
@@ -116,8 +121,7 @@ struct ElevenLabsPicker: View {
         .textInputBorderShape(.roundedRectangle)
         .controlSize(.regular)
         .task {
-            do { saved = try await ElevenLabsKeychain.shared.contains() }
-            catch { message = error.localizedDescription }
+            do { saved = try await ElevenLabsKeychain.shared.contains() } catch { message = error.localizedDescription }
         }
         .task(id: pendingAction) {
             guard let action = pendingAction else { return }
@@ -144,7 +148,8 @@ struct ElevenLabsPicker: View {
                 .onChange(of: query) { _, newQuery in
                     if let selected, !selected.matches(newQuery) { self.selected = nil }
                     if let activeID = model.preview.activeID,
-                       !voices.contains(where: { $0.id == activeID && $0.matches(newQuery) }) {
+                        !voices.contains(where: { $0.id == activeID && $0.matches(newQuery) })
+                    {
                         model.preview.stop()
                     }
                 }
@@ -222,8 +227,11 @@ struct ElevenLabsPicker: View {
                 query = ""
                 let currentID = selected?.id ?? (model.usingElevenLabs ? model.selection.voice : "")
                 selected = list.first { $0.id == currentID }
-                if list.isEmpty { message = "No voices available. Try entering a voice ID." }
-                else { searchFocused = true }
+                if list.isEmpty {
+                    message = "No voices available. Try entering a voice ID."
+                } else {
+                    searchFocused = true
+                }
             } else {
                 model.useElevenLabs(voice: voiceID, key: credential, name: manual ? nil : selected?.name)
                 if model.usingElevenLabs && model.error == nil { close() }
@@ -251,10 +259,14 @@ private struct VoiceRow: View {
     var body: some View {
         let active = preview.activeID == voice.id
         let unavailable = voice.previewURL == nil
-        let action = unavailable ? "No preview available" : isReplyPlaying ? "Reply playing" : active ? "Stop preview" : "Preview"
+        let action =
+            unavailable
+            ? "No preview available" : isReplyPlaying ? "Reply playing" : active ? "Stop preview" : "Preview"
 
         HStack(spacing: 6) {
-            Button { preview.toggle(voice) } label: {
+            Button {
+                preview.toggle(voice)
+            } label: {
                 Group {
                     if preview.state == .loading(voice.id) {
                         ProgressView().controlSize(.small)

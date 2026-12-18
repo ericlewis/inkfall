@@ -1,7 +1,7 @@
 import Foundation
 import InkfallCore
-import Testing
 import TestSupport
+import Testing
 
 // Run the real CLI from a private checkout with silent copies of TestHelper
 // in place of its helpers. No live app, audio device, or API is used.
@@ -17,10 +17,13 @@ private struct Call: Codable {
     let args: [String]
     let body: String
 
-    func check(_ expected: String, _ options: [String], _ text: String = "",
-               sourceLocation: SourceLocation = #_sourceLocation) {
-        #expect(helper == expected && args == options && body == text,
-                "Unexpected \(helper) invocation", sourceLocation: sourceLocation)
+    func check(
+        _ expected: String, _ options: [String], _ text: String = "",
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        #expect(
+            helper == expected && args == options && body == text,
+            "Unexpected \(helper) invocation", sourceLocation: sourceLocation)
     }
 }
 
@@ -35,8 +38,10 @@ private final class Child {
         process.executableURL = root.appendingPathComponent(".build/inkfall")
         process.arguments = args
         process.currentDirectoryURL = root.deletingLastPathComponent()
-        process.environment = ["TEST_DIRECTORY": root.path, "INKFALL_ADAPTER_DIR": root.appendingPathComponent("Adapters").path]
-            .merging(extra) { _, value in value }
+        process.environment = [
+            "TEST_DIRECTORY": root.path, "INKFALL_ADAPTER_DIR": root.appendingPathComponent("Adapters").path,
+        ]
+        .merging(extra) { _, value in value }
         process.standardInput = input
         process.standardOutput = output
         process.standardError = errors
@@ -52,9 +57,10 @@ private final class Child {
         }
         let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         #expect(!message.contains("private-"), sourceLocation: sourceLocation)
-        #expect(process.terminationStatus == expected,
-                "Status \(process.terminationStatus) instead of \(expected) for \(process.arguments ?? []): \(message)",
-                sourceLocation: sourceLocation)
+        #expect(
+            process.terminationStatus == expected,
+            "Status \(process.terminationStatus) instead of \(expected) for \(process.arguments ?? []): \(message)",
+            sourceLocation: sourceLocation)
     }
 }
 
@@ -70,22 +76,22 @@ private func installAdapter(_ root: URL) throws -> URL {
     let directory = root.appendingPathComponent("Adapters/sample")
     try files.createDirectory(at: directory, withIntermediateDirectories: true)
     let json = #"""
-    {
-      "version":1, "id":"sample", "name":"Sample",
-      "models":[{"id":"small","name":"Small"}],
-      "voices":[{"id":"kai","name":"Kai"},{"id":"lee","name":"Lee"}],
-      "speed":{"min":0.8,"max":1.5}, "features":["dry-run","barge-in","stream"],
-      "options":[{"id":"tone","name":"Tone","choices":[{"id":"clear","name":"Clear"},{"id":"soft","name":"Soft"}]}]
-    }
-    """#
+        {
+          "version":1, "id":"sample", "name":"Sample",
+          "models":[{"id":"small","name":"Small"}],
+          "voices":[{"id":"kai","name":"Kai"},{"id":"lee","name":"Lee"}],
+          "speed":{"min":0.8,"max":1.5}, "features":["dry-run","barge-in","stream"],
+          "options":[{"id":"tone","name":"Tone","choices":[{"id":"clear","name":"Clear"},{"id":"soft","name":"Soft"}]}]
+        }
+        """#
     let program = #"""
-    #!/bin/sh
-    set -e
-    test -z "$ELEVENLABS_API_KEY$API_SECRET$TEST_DIRECTORY"
-    printf '%s\n' "$@" > "$(dirname "$0")/started"
-    printf '%s\n' "$@"
-    cat
-    """#
+        #!/bin/sh
+        set -e
+        test -z "$ELEVENLABS_API_KEY$API_SECRET$TEST_DIRECTORY"
+        printf '%s\n' "$@" > "$(dirname "$0")/started"
+        printf '%s\n' "$@"
+        cat
+        """#
     try Data(json.utf8).write(to: directory.appendingPathComponent("adapter.json"))
     let executable = directory.appendingPathComponent("speak")
     try Data(program.utf8).write(to: executable)
@@ -95,8 +101,10 @@ private func installAdapter(_ root: URL) throws -> URL {
 
 private func adapterControl(_ directory: URL, fallback: Bool = false) throws -> String {
     let engine = AdapterCatalog.installed("sample", in: directory.deletingLastPathComponent())!
-    var command: [String: Any] = ["type": "configure", "tts": "sample", "voice": "lee",
-                                  "barge_in": true, "settings": ["tone": "soft"], "revision": engine.revision!]
+    var command: [String: Any] = [
+        "type": "configure", "tts": "sample", "voice": "lee",
+        "barge_in": true, "settings": ["tone": "soft"], "revision": engine.revision!,
+    ]
     if fallback { command["fallback_voice"] = "" }
     return String(decoding: try JSONSerialization.data(withJSONObject: command), as: UTF8.self)
 }
@@ -146,10 +154,12 @@ private final class MenuSession {
         events = fifo(root.appendingPathComponent("events"))
         receipts = Lines(fifo(root.appendingPathComponent("spoken")))
         // Helpers sit beside the copied CLI, but this case has its own pipes.
-        try files.createSymbolicLink(at: root.appendingPathComponent(".build"),
-                                     withDestinationURL: checkout.appendingPathComponent(".build"))
-        child = try Child(root, ["--unsafe-live", "--service", "--pid", "42"],
-                          ["TEST_SERVICE": "1", "TEST_FAULT": fault])
+        try files.createSymbolicLink(
+            at: root.appendingPathComponent(".build"),
+            withDestinationURL: checkout.appendingPathComponent(".build"))
+        child = try Child(
+            root, ["--unsafe-live", "--service", "--pid", "42"],
+            ["TEST_SERVICE": "1", "TEST_FAULT": fault])
         status = Lines(child.output.fileHandleForReading)
     }
 
@@ -237,8 +247,10 @@ struct LauncherTests {
         defer { try? files.removeItem(at: root) }
 
         @discardableResult
-        func run(_ args: [String], _ expected: Int32 = 0, body: String = "",
-                 env: [String: String] = [:]) throws -> (stdout: String, calls: [Call]) {
+        func run(
+            _ args: [String], _ expected: Int32 = 0, body: String = "",
+            env: [String: String] = [:]
+        ) throws -> (stdout: String, calls: [Call]) {
             try Data().write(to: root.appendingPathComponent("calls"))
             let child = try Child(root, args, env)
             try child.input.fileHandleForWriting.write(contentsOf: Data(body.utf8))
@@ -277,13 +289,15 @@ struct LauncherTests {
             ["--unsafe-live", "--tts", "elevenlabs", "--voice", "abc"],
             ["--unsafe-live", "--tts", "elevenlabs", "--mode", "stream", "--dry-run"],
             ["--discover"], ["--discover", ""], ["--discover", "--unsafe-live"],
-            ["--discover", "Skydive.app", "--pid", "42"], ["--unsafe-live", "--discover", "Skydive.app"]
+            ["--discover", "Skydive.app", "--pid", "42"], ["--unsafe-live", "--discover", "Skydive.app"],
         ] { try run(args, 2) }
         for pid in ["0", "+1", "01", "-42", "2147483648"] {
             try run(["--unsafe-live", "--pid", pid], 2)
         }
-        for extra in [["--model", "micro"], ["--speed", "1"], ["--service"], ["--pipe"], ["--no-barge-in"], ["--dry-run"],
-                      ["--mode", "complete"], ["--tts", "say"], ["--voice", "Alex"]] {
+        for extra in [
+            ["--model", "micro"], ["--speed", "1"], ["--service"], ["--pipe"], ["--no-barge-in"], ["--dry-run"],
+            ["--mode", "complete"], ["--tts", "say"], ["--voice", "Alex"],
+        ] {
             try run(["--unsafe-live", "--service"] + extra, 2)
         }
         try run(["--unsafe-live", "--tts", "elevenlabs"], 2, env: key)
@@ -301,15 +315,20 @@ struct LauncherTests {
         #expect(entries.count == 4 && entries.last?["source"] as? String == "drop-in")
         #expect(!files.fileExists(atPath: dropIn.appendingPathComponent("started").path))
         let adapter = ["--stdin", "--tts", "sample"]
-        for extra in [["--model", "missing"], ["--option", "color=blue"], ["--option", "tone=invalid"],
-                      ["--option", "tone=soft", "--option", "tone=soft"], ["--voice", "bad"],
-                      ["--speed", "1.6"], ["--option", "tone"], ["--option", "=empty"]] {
+        for extra in [
+            ["--model", "missing"], ["--option", "color=blue"], ["--option", "tone=invalid"],
+            ["--option", "tone=soft", "--option", "tone=soft"], ["--voice", "bad"],
+            ["--speed", "1.6"], ["--option", "tone"], ["--option", "=empty"],
+        ] {
             try run(adapter + extra, 2)
         }
-        let settings = ["--mode", "stream", "--model", "small", "--voice", "lee",
-                        "--speed", "1.2", "--option", "tone=soft", "--no-barge-in", "--dry-run"]
-        let spoken = try run(adapter + settings, body: demo,
-                             env: ["ELEVENLABS_API_KEY": "private-key", "API_SECRET": "private-secret"])
+        let settings = [
+            "--mode", "stream", "--model", "small", "--voice", "lee",
+            "--speed", "1.2", "--option", "tone=soft", "--no-barge-in", "--dry-run",
+        ]
+        let spoken = try run(
+            adapter + settings, body: demo,
+            env: ["ELEVENLABS_API_KEY": "private-key", "API_SECRET": "private-secret"])
         #expect(spoken.stdout == settings.joined(separator: "\n") + "\n" + demo)
         let defaults = try run(adapter, body: demo)
         #expect(defaults.stdout == "--mode\ncomplete\n--model\nsmall\n--voice\nkai\n--option\ntone=clear\n" + demo)
@@ -351,16 +370,20 @@ struct LauncherTests {
         let local = try run(["--stdin", "--dry-run"], body: "input")
         #expect(local.calls.count == 1)
         local.calls[0].check("SaySpeaker", ["--mode", "complete", "--dry-run"], "input")
-        let voice = try run(["--unsafe-live", "--mode", "stream", "--voice", "Test Voice",
-                             "--pid", "42", "--dry-run"], env: key)
+        let voice = try run(
+            [
+                "--unsafe-live", "--mode", "stream", "--voice", "Test Voice",
+                "--pid", "42", "--dry-run",
+            ], env: key)
         voice.calls[0].check("InkfallCapture", ["--unsafe-live", "--pid", "42"])
         voice.calls[1].check("SaySpeaker", ["--mode", "stream", "--voice", "Test Voice", "--dry-run"], demo)
         for tts in ["say", "elevenlabs"] {
             let combo = try run(["--unsafe-live", "--tts", tts, "--no-barge-in", "--dry-run"], env: key)
             combo.calls[0].check("InkfallCapture", ["--unsafe-live"])
             let mode = tts == "say" ? ["--mode", "complete"] : []
-            combo.calls[1].check(tts == "say" ? "SaySpeaker" : "ElevenLabsSpeaker",
-                                 mode + ["--no-barge-in", "--dry-run"], demo)
+            combo.calls[1].check(
+                tts == "say" ? "SaySpeaker" : "ElevenLabsSpeaker",
+                mode + ["--no-barge-in", "--dry-run"], demo)
         }
         for flags in [["--pipe"], ["--tts", "none"]] {
             let capture = try run(["--unsafe-live", "--pid", "42"] + flags, env: key)
@@ -372,8 +395,9 @@ struct LauncherTests {
         let piped = try run(cloud, body: "sample", env: ["ELEVENLABS_VOICE_ID": "test-voice"])
         #expect(piped.calls.count == 1)
         piped.calls[0].check("ElevenLabsSpeaker", ["--voice", "test-voice", "--dry-run"], "sample")
-        let remote = try run(["--unsafe-live", "--tts", "elevenlabs", "--voice", "demo123"],
-                             env: ["ELEVENLABS_API_KEY": "private-key", "ELEVENLABS_VOICE_ID": "env"])
+        let remote = try run(
+            ["--unsafe-live", "--tts", "elevenlabs", "--voice", "demo123"],
+            env: ["ELEVENLABS_API_KEY": "private-key", "ELEVENLABS_VOICE_ID": "env"])
         remote.calls[0].check("InkfallCapture", ["--unsafe-live"])
         remote.calls[1].check("ElevenLabsSpeaker", ["--voice", "demo123"], demo)
         try run(["--unsafe-live"], 7, env: ["TEST_CAPTURE_STATUS": "7"])
@@ -421,8 +445,9 @@ struct LauncherTests {
             "{\"type\":\"assistant_response\",\"id\":\"line-\(i)\",\"text\":\"private-\(i)\"}"
         }
         let bad = try MenuSession(checkout)
-        try bad.control(#"{"type":"configure","tts":"say","voice":"","barge_in":true,"api_key":"private-key"}"#,
-                        state: "error")
+        try bad.control(
+            #"{"type":"configure","tts":"say","voice":"","barge_in":true,"api_key":"private-key"}"#,
+            state: "error")
         bad.child.wait(1)
         let launched = try calls(bad.root)
         #expect(launched.isEmpty)
@@ -441,7 +466,7 @@ struct LauncherTests {
             #"{"type":"configure","tts":"say","voice":"","model":"tiny","barge_in":true}"#,
             #"{"type":"configure","tts":"say","voice":"","revision":"forged","barge_in":true}"#,
             #"{"type":"configure","tts":"say","voice":"","fallback_voice":"--invalid","barge_in":true}"#,
-            #"{"type":"configure","tts":"../../other","voice":"","barge_in":true}"#
+            #"{"type":"configure","tts":"../../other","voice":"","barge_in":true}"#,
         ] {
             let rejected = try MenuSession(checkout)
             try rejected.control(invalid, state: "error")
@@ -456,7 +481,7 @@ struct LauncherTests {
         let stale = try adapterControl(original)
         for control in [
             #"{"type":"configure","tts":"sample","voice":"lee","barge_in":true}"#,
-            stale
+            stale,
         ] {
             let rejected = try MenuSession(checkout)
             let directory = try installAdapter(rejected.root)
@@ -497,7 +522,8 @@ struct LauncherTests {
         try dynamic.end()
 
         let cloud = try MenuSession(checkout)
-        try cloud.control(#"{"type":"configure","tts":"elevenlabs","voice":"voice-id","barge_in":true,"api_key":"private-key"}"#)
+        try cloud.control(
+            #"{"type":"configure","tts":"elevenlabs","voice":"voice-id","barge_in":true,"api_key":"private-key"}"#)
         try cloud.send(line(1))
         let remote = try cloud.received(line(1))
         remote.check("ElevenLabsSpeaker", ["--voice", "voice-id"], line(1))
@@ -551,7 +577,8 @@ struct LauncherTests {
         defer { try? files.removeItem(at: checkout) }
 
         let primary = #"{"type":"configure","tts":"elevenlabs","voice":"demo","api_key":"private-key","barge_in":true}"#
-        let enabled = #"{"type":"configure","tts":"elevenlabs","voice":"demo","api_key":"private-key","barge_in":false,"fallback_voice":"Test Voice"}"#
+        let enabled =
+            #"{"type":"configure","tts":"elevenlabs","voice":"demo","api_key":"private-key","barge_in":false,"fallback_voice":"Test Voice"}"#
         let local = #"{"type":"configure","tts":"say","voice":"Test Voice","barge_in":false}"#
         let old = #"{"type":"assistant_response","id":"a","text":"old"}"#
         let fresh = #"{"type":"assistant_response","id":"b","text":"fresh"}"#
@@ -624,7 +651,8 @@ struct LauncherTests {
         let checkout = try makeCheckout(cliExecutable: "MockVoiceService")
         defer { try? files.removeItem(at: checkout) }
 
-        let cloud = #"{"type":"configure","tts":"elevenlabs","voice":"demo","api_key":"private-key","barge_in":true,"voice_barge_in":true}"#
+        let cloud =
+            #"{"type":"configure","tts":"elevenlabs","voice":"demo","api_key":"private-key","barge_in":true,"voice_barge_in":true}"#
         let line = demo.trimmingCharacters(in: .newlines)
         for fault in ["voice-speaker", "voice-no-listener", "voice-route-change", "voice-recheck"] {
             let blocked = try MenuSession(checkout, fault: fault)

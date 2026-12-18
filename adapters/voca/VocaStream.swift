@@ -47,8 +47,9 @@ package final class VocaStream: @unchecked Sendable {
 
     package func accept(_ line: String) {
         guard !closed, !finished,
-              let event = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-              let id = event["id"] as? String, !id.isEmpty else { return }
+            let event = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+            let id = event["id"] as? String, !id.isEmpty
+        else { return }
         if event["type"] as? String == "request_started" {
             if bargeIn, let source = event["source"] as? String, ["typed", "spoken_summary"].contains(source) {
                 generation &+= 1
@@ -61,8 +62,9 @@ package final class VocaStream: @unchecked Sendable {
             return
         }
         guard event["type"] as? String == "assistant_response", let text = event["text"] as? String,
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              seen.insert(id).inserted else { return }
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            seen.insert(id).inserted
+        else { return }
         guard text.utf8.count <= 65_536, pending.count < 128 else { return end(false) }
         history.append(id)
         if history.count > 2048 { seen.remove(history.removeFirst()) }

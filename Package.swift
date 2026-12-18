@@ -48,34 +48,42 @@ let lldbLinkerSettings: [LinkerSetting] = [
 
 // The standalone tools ship the SwiftUI SDK without the State macro plug-in.
 // Keep CLI builds and non-UI tests available when Xcode isn't selected.
-let menuTargets: [Target] = useStandalone ? [] : [
-    .target(name: "InkfallMenuKit", dependencies: ["InkfallCore", "inkfall"], path: "Sources/InkfallMenu"),
-    .executableTarget(
-        name: "InkfallMenu",
-        dependencies: ["InkfallMenuKit"],
-        path: "Sources/InkfallApp"
-    ),
-    .testTarget(
-        name: "InkfallMenuTests",
-        dependencies: [
-            "InkfallMenuKit", "InkfallCore", "TestSupport", "TestHelper",
-        ],
-        swiftSettings: testingPlugins
-    ),
-]
+let menuTargets: [Target] =
+    useStandalone
+    ? []
+    : [
+        .target(name: "InkfallMenuKit", dependencies: ["InkfallCore", "inkfall"], path: "Sources/InkfallMenu"),
+        .executableTarget(
+            name: "InkfallMenu",
+            dependencies: ["InkfallMenuKit"],
+            path: "Sources/InkfallApp"
+        ),
+        .testTarget(
+            name: "InkfallMenuTests",
+            dependencies: [
+                "InkfallMenuKit", "InkfallCore", "TestSupport", "TestHelper",
+            ],
+            swiftSettings: testingPlugins
+        ),
+    ]
 
 let package = Package(
     name: "Inkfall",
     platforms: [.macOS(.v27)],
-    products: useStandalone ? [] : [
-        .library(name: "InkfallMenuKit", targets: ["InkfallMenuKit"])
-    ],
+    products: useStandalone
+        ? []
+        : [
+            .library(name: "InkfallMenuKit", targets: ["InkfallMenuKit"])
+        ],
     targets: [
         .plugin(
             name: "Format",
             capability: .command(
                 intent: .custom(verb: "format", description: "Format Inkfall’s Swift sources"),
-                permissions: [.writeToPackageDirectory(reason: "Format the manifest, plug-ins, sources, adapters and tests in place.")]
+                permissions: [
+                    .writeToPackageDirectory(
+                        reason: "Format the manifest, plug-ins, sources, adapters and tests in place.")
+                ]
             )
         ),
         .target(name: "InkfallCore"),

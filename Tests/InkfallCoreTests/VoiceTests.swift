@@ -5,21 +5,23 @@ import Testing
 struct VoiceTests {
     @Test func parseMultilingualVoiceNames() {
         let fixture = """
-          Majed     ar_001    # مرحبا
-        Bad News   en_US     # Hello! # More
-        Eddy (English (UK)) en_GB  # Hello
-        Eddy (English (US)) en_US  # Hello
-        Eddy (English (UK)) en_GB  # Hello
-        Léa-Marie (Premium)\tfr-CA\t# Bonjour
-        小美 zh_Hant_TW # 你好
-        missing locale # Hello
-        en_US # missing name
+              Majed     ar_001    # مرحبا
+            Bad News   en_US     # Hello! # More
+            Eddy (English (UK)) en_GB  # Hello
+            Eddy (English (US)) en_US  # Hello
+            Eddy (English (UK)) en_GB  # Hello
+            Léa-Marie (Premium)\tfr-CA\t# Bonjour
+            小美 zh_Hant_TW # 你好
+            missing locale # Hello
+            en_US # missing name
 
-        """
-        check(LocalVoice.parse(fixture), against: [
-            "Majed": "ar_001", "Bad News": "en_US", "Eddy (English (UK))": "en_GB",
-            "Eddy (English (US))": "en_US", "Léa-Marie (Premium)": "fr-CA", "小美": "zh_Hant_TW"
-        ])
+            """
+        check(
+            LocalVoice.parse(fixture),
+            against: [
+                "Majed": "ar_001", "Bad News": "en_US", "Eddy (English (UK))": "en_GB",
+                "Eddy (English (US))": "en_US", "Léa-Marie (Premium)": "fr-CA", "小美": "zh_Hant_TW",
+            ])
     }
 
     @Test func installedVoicesMatchSystemListing() throws {

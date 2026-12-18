@@ -26,8 +26,10 @@ final class Transport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private var onEnd: ((CloudError?) -> Void)?
     private let limit = 24 * 1024 * 1024
 
-    init(_ request: SpeechRequest, key: String, config: URLSessionConfiguration = .ephemeral,
-         openSocket: ((URLRequest) -> SpeechSocket)? = nil) {
+    init(
+        _ request: SpeechRequest, key: String, config: URLSessionConfiguration = .ephemeral,
+        openSocket: ((URLRequest) -> SpeechSocket)? = nil
+    ) {
         self.request = request
         self.key = key
         self.config = config
@@ -49,8 +51,10 @@ final class Transport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         socket = nil
     }
 
-    func start(_ text: String, audio: @escaping (Data) -> Void,
-               end: @escaping (CloudError?) -> Void) throws {
+    func start(
+        _ text: String, audio: @escaping (Data) -> Void,
+        end: @escaping (CloudError?) -> Void
+    ) throws {
         let prepared = try request.request(key: key, text: text)
         received = 0
         onAudio = audio
@@ -99,7 +103,9 @@ final class Transport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
                     }
                     if self.onEnd != nil { self.receive(socket, current) }
                 } catch {
-                    self.complete(error as? CloudError ?? CloudError("Realtime connection closed. Check credentials and network."))
+                    self.complete(
+                        error as? CloudError ?? CloudError("Realtime connection closed. Check credentials and network.")
+                    )
                 }
             }
         }
@@ -121,26 +127,33 @@ final class Transport: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         callback?(error)
     }
 
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
         completionHandler(nil)
     }
 
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
-                    didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+    func urlSession(
+        _ session: URLSession, dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
         guard dataTask === active else { return completionHandler(.cancel) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let mime = response.mimeType ?? ""
         let pcm = ["audio/pcm", "audio/x-pcm"].contains(mime)
         let compatible = request.audio == .pcm ? pcm : (mime.hasPrefix("audio/") && !pcm && mime != "audio/l16")
         guard status == 200, response.expectedContentLength <= limit,
-              compatible || mime == "application/octet-stream" else {
+            compatible || mime == "application/octet-stream"
+        else {
             completionHandler(.cancel)
-            return complete(CloudError(status != 200
-                ? "Speech failed (HTTP \(status)). Check credentials, access, model and voice."
-                : "Unsupported audio response. Check the model’s output format."))
+            return complete(
+                CloudError(
+                    status != 200
+                        ? "Speech failed (HTTP \(status)). Check credentials, access, model and voice."
+                        : "Unsupported audio response. Check the model’s output format."))
         }
         completionHandler(.allow)
     }

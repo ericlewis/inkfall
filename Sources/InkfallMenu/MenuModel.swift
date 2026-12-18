@@ -1,7 +1,8 @@
 import Foundation
 import Observation
+
 #if SWIFT_PACKAGE
-import InkfallCore
+    import InkfallCore
 #endif
 
 @Observable
@@ -47,8 +48,7 @@ final class MenuModel {
     var bargeIn: Bool {
         didSet {
             defaults.set(bargeIn, forKey: "bargeIn")
-            if !bargeIn && voiceBargeIn { voiceBargeIn = false }
-            else { configure() }
+            if !bargeIn && voiceBargeIn { voiceBargeIn = false } else { configure() }
         }
     }
     // Experimental and intentionally scoped to this launch.
@@ -113,7 +113,9 @@ final class MenuModel {
         loadLocalVoices: @escaping @Sendable () -> [LocalVoice] = { LocalVoice.installed() },
         requestAlertPermission: @escaping @MainActor () async -> Bool = { await MenuAlerts.shared.requestPermission() },
         postAlert: @escaping @MainActor (String) -> Void = { MenuAlerts.shared.post($0) },
-        observeSkydive: @MainActor (@escaping @MainActor ([Int32]) -> Void) -> AnyObject? = { SkydiveMonitor(onChange: $0) },
+        observeSkydive: @MainActor (@escaping @MainActor ([Int32]) -> Void) -> AnyObject? = {
+            SkydiveMonitor(onChange: $0)
+        },
         loadKey: (() async throws -> String)? = nil
     ) {
         self.preview = preview ?? ElevenLabsPreview()
@@ -135,17 +137,20 @@ final class MenuModel {
         let voice = defaults.string(forKey: "localVoice") ?? ""
         macVoice = voice
         // Older builds remembered only the last Voca model and macOS voice.
-        let saved = defaults.object(forKey: "lastSelection") as? [String: Any]
+        let saved =
+            defaults.object(forKey: "lastSelection") as? [String: Any]
             ?? defaults.object(forKey: "localModel") as? [String: Any]
         selection = Self.macVoiceSelection(voice)
         if let saved, let id = saved["engine"] as? String {
             let engines = [SpeechEngine.say, .elevenLabs] + additionalEngines
             if let engine = engines.first(where: { $0.id == id }),
-               engine.revision == saved["revision"] as? String,
-               let voiceID = saved["voice"] as? String,
-               let choice = engine.select(model: saved["model"] as? String, voice: voiceID,
-                                          speed: saved["speed"] as? Double,
-                                          settings: saved["settings"] as? [String: String] ?? [:]) {
+                engine.revision == saved["revision"] as? String,
+                let voiceID = saved["voice"] as? String,
+                let choice = engine.select(
+                    model: saved["model"] as? String, voice: voiceID,
+                    speed: saved["speed"] as? Double,
+                    settings: saved["settings"] as? [String: String] ?? [:])
+            {
                 selection = choice
                 if engine.requiresKey { elevenLabsVoiceName = saved["name"] as? String }
                 if engine.supportsChunks && saved["mode"] as? String == "stream" { mode = "stream" }
@@ -241,15 +246,15 @@ final class MenuModel {
 
     private func connectAutomatically() {
         guard autoConnect, !needsSelection || fallbackVoice != nil,
-              pids.count == 1, !attempted.contains(pids[0]) else { return }
+            pids.count == 1, !attempted.contains(pids[0])
+        else { return }
         connect(pid: pids[0])
     }
 
     func connect(pid: Int32) {
         guard !active, pids.contains(pid) else { return }
         if needsSelection {
-            if fallbackVoice != nil { activateFallback() }
-            else { rememberSelection() }
+            if fallbackVoice != nil { activateFallback() } else { rememberSelection() }
         }
         attempted.insert(pid)
         error = nil
@@ -328,7 +333,9 @@ final class MenuModel {
         case "speaking": speaking = true
         case "quiet": speaking = false
         case "listening": phase = .listening
-        case "muted": speaking = false; phase = .muted
+        case "muted":
+            speaking = false
+            phase = .muted
         case "fallback" where fallbackVoice != nil && !usingFallback:
             activateFallback()
             phase = .listening
@@ -364,7 +371,8 @@ final class MenuModel {
         let voice = voice.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = effectiveKey(key)
         guard let choice = SpeechEngine.elevenLabs.select(voice: voice),
-              !key.isEmpty, key.utf8.count <= 4096, key.rangeOfCharacter(from: .controlCharacters) == nil else {
+            !key.isEmpty, key.utf8.count <= 4096, key.rangeOfCharacter(from: .controlCharacters) == nil
+        else {
             error = "Enter a valid ElevenLabs voice ID and API key."
             return
         }
@@ -393,12 +401,15 @@ final class MenuModel {
         selectionChanged()
     }
 
-    func useEngine(_ engine: SpeechEngine, model: String?, voice: String, speed: Double? = nil,
-                   settings: [String: String]? = nil) {
+    func useEngine(
+        _ engine: SpeechEngine, model: String?, voice: String, speed: Double? = nil,
+        settings: [String: String]? = nil
+    ) {
         let same = selection.engine == engine
         let values = settings ?? (same ? selection.settings : [:])
         guard additionalEngines.contains(engine),
-              let choice = engine.select(model: model, voice: voice, speed: speed, settings: values) else {
+            let choice = engine.select(model: model, voice: voice, speed: speed, settings: values)
+        else {
             error = "This model, voice or option is unavailable."
             return
         }
@@ -413,8 +424,9 @@ final class MenuModel {
     func setOption(_ id: String, value: String) {
         var values = selection.settings
         values[id] = value
-        useEngine(selection.engine, model: selection.model, voice: selection.voice,
-                  speed: selection.speed, settings: values)
+        useEngine(
+            selection.engine, model: selection.model, voice: selection.voice,
+            speed: selection.speed, settings: values)
     }
 
     func setStreaming(_ enabled: Bool) {
@@ -439,8 +451,10 @@ final class MenuModel {
     }
 
     private func rememberSelection() {
-        var saved: [String: Any] = ["engine": selection.engine.id, "voice": selection.voice,
-                                    "settings": selection.settings, "mode": mode]
+        var saved: [String: Any] = [
+            "engine": selection.engine.id, "voice": selection.voice,
+            "settings": selection.settings, "mode": mode,
+        ]
         saved["model"] = selection.model
         saved["speed"] = selection.speed
         saved["name"] = elevenLabsVoiceName
@@ -508,7 +522,8 @@ private final class MenuService {
             process.terminationHandler = { _ in exited.leave() }
             let fd = input.fileHandleForWriting.fileDescriptor
             guard fcntl(fd, F_SETNOSIGPIPE, 1) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0,
-                  (try? process.run()) != nil else {
+                (try? process.run()) != nil
+            else {
                 try? input.fileHandleForWriting.close()
                 DispatchQueue.main.async { MainActor.assumeIsolated { report(nil) } }
                 return

@@ -26,7 +26,7 @@ private final class Scenario: @unchecked Sendable {
             #expect(success && count == self.played.count)
             let expected = self.bargeIn ? ["old", "new"] : ["old", "tail", "queued", "new"]
             #expect(self.played == expected)
-            #expect(self.stops == (self.bargeIn ? 2 : 1)) // Including cleanup at EOF.
+            #expect(self.stops == (self.bargeIn ? 2 : 1))  // Including cleanup at EOF.
             self.finished?()
         })
 
@@ -57,8 +57,7 @@ private final class Scenario: @unchecked Sendable {
     func play(_ data: Data, done: @escaping @Sendable () -> Void) {
         let label = String(decoding: data, as: UTF8.self)
         played.append(label)
-        if label == "old" { oldPlaybackEnded = done }
-        else { done() }
+        if label == "old" { oldPlaybackEnded = done } else { done() }
     }
 }
 

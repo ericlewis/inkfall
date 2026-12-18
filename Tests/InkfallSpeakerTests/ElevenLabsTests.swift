@@ -1,7 +1,8 @@
-@testable import ElevenLabsSpeaker
 import Foundation
-import Testing
 import TestSupport
+import Testing
+
+@testable import ElevenLabsSpeaker
 
 private final class AudioRecorder: @unchecked Sendable {
     var samples = Data()
@@ -53,7 +54,9 @@ private final class MockEndpoint: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         let url = request.url!
-        #expect(url.absoluteString == "https://api.elevenlabs.io/v1/text-to-speech/test_voice/stream?output_format=pcm_24000")
+        #expect(
+            url.absoluteString
+                == "https://api.elevenlabs.io/v1/text-to-speech/test_voice/stream?output_format=pcm_24000")
         #expect(request.httpMethod == "POST")
         #expect(request.value(forHTTPHeaderField: "xi-api-key") == "fake")
         #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/json")
@@ -73,8 +76,9 @@ private final class MockEndpoint: URLProtocol, @unchecked Sendable {
         let text = body["text"]!
         #expect(body == ["text": text, "model_id": "eleven_flash_v2_5"])
         Self.lock.withLock { Self.recordedTexts.append(text) }
-        let response = HTTPURLResponse(url: url, statusCode: text == "denied" ? 401 : 200,
-                                       httpVersion: nil, headerFields: ["Content-Type": text == "wrong-format" ? "audio/mpeg" : "audio/pcm"])!
+        let response = HTTPURLResponse(
+            url: url, statusCode: text == "denied" ? 401 : 200,
+            httpVersion: nil, headerFields: ["Content-Type": text == "wrong-format" ? "audio/mpeg" : "audio/pcm"])!
         client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client!.urlProtocol(self, didLoad: Data([1]))
         if text != "short" {
@@ -89,13 +93,13 @@ private final class MockEndpoint: URLProtocol, @unchecked Sendable {
 @Suite("ElevenLabs Speaker", .serialized)
 struct ElevenLabsTests {
     private static let input = #"""
-    not json
-    {"type":"assistant_delta","id":"x","text":"Hello\nthere!"}
-    {"type":"assistant_response","id":"x","text":"Hello\nthere!"}
-    {"type":"assistant_response","id":"x","text":"Hello\nthere!"}
-    {"type":"assistant_response","id":"y","text":" "}
-    {"type":"assistant_response","id":"z","text":"Café"}
-    """#
+        not json
+        {"type":"assistant_delta","id":"x","text":"Hello\nthere!"}
+        {"type":"assistant_response","id":"x","text":"Hello\nthere!"}
+        {"type":"assistant_response","id":"x","text":"Hello\nthere!"}
+        {"type":"assistant_response","id":"y","text":" "}
+        {"type":"assistant_response","id":"z","text":"Café"}
+        """#
 
     @MainActor
     private func runStreamScenario(_ scenario: String, source: String? = nil) async {
@@ -110,13 +114,17 @@ struct ElevenLabsTests {
             let stream: ElevenLabsStream
             let makePlayer: () throws -> any AudioOutput = { FakeAudioOutput(recorder: recorder) }
             if scenario == "no-barge-in" {
-                stream = ElevenLabsStream(voice: "test_voice", key: "fake", bargeIn: false,
-                                          configuration: config, makePlayer: makePlayer) {
+                stream = ElevenLabsStream(
+                    voice: "test_voice", key: "fake", bargeIn: false,
+                    configuration: config, makePlayer: makePlayer
+                ) {
                     continuation.resume(returning: $0)
                 }
             } else {
-                stream = ElevenLabsStream(voice: "test_voice", key: "fake",
-                                          configuration: config, makePlayer: makePlayer) {
+                stream = ElevenLabsStream(
+                    voice: "test_voice", key: "fake",
+                    configuration: config, makePlayer: makePlayer
+                ) {
                     continuation.resume(returning: $0)
                 }
             }
@@ -162,13 +170,17 @@ struct ElevenLabsTests {
     }
 
     @discardableResult
-    private func runCLI(_ binary: String, _ args: [String], body: String = "",
-                        expected: Int32 = 0) throws -> (out: String, err: String) {
+    private func runCLI(
+        _ binary: String, _ args: [String], body: String = "",
+        expected: Int32 = 0
+    ) throws -> (out: String, err: String) {
         let child = Process()
         child.executableURL = TestProducts.executable(binary)
         child.environment = [:]
         child.arguments = args
-        let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
+        let stdin = Pipe()
+        let stdout = Pipe()
+        let stderr = Pipe()
         child.standardInput = stdin
         child.standardOutput = stdout
         child.standardError = stderr
@@ -194,8 +206,9 @@ struct ElevenLabsTests {
         let name = "ElevenLabsSpeaker"
         let help = try runCLI(name, ["--help"])
         #expect(help.out.contains("--no-barge-in"))
-        let cli = try runCLI("inkfall", ["--stdin", "--tts", "elevenlabs", "--voice", "demo", "--dry-run"],
-                             body: Self.input)
+        let cli = try runCLI(
+            "inkfall", ["--stdin", "--tts", "elevenlabs", "--voice", "demo", "--dry-run"],
+            body: Self.input)
         let speaker = try runCLI(name, ["--no-barge-in", "--dry-run"], body: Self.input)
         for result in [cli, speaker] {
             #expect(result.out.isEmpty && result.err.contains("Prepared 2 requests"))

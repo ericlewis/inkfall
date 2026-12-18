@@ -1,7 +1,8 @@
 import CoreAudio
 import Foundation
-@testable import InkfallCLI
 import Testing
+
+@testable import InkfallCLI
 
 // Exercise the production classifier with output metadata only.
 private struct Hardware {
@@ -45,18 +46,24 @@ private struct Hardware {
 struct HeadphoneTests {
     @Test func classifier() {
         let expected = HeadphoneOutput(process: 30, device: 10, streams: [20])
-        for transport in [kAudioDeviceTransportTypeBuiltIn, kAudioDeviceTransportTypeUSB,
-                          kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE] {
+        for transport in [
+            kAudioDeviceTransportTypeBuiltIn, kAudioDeviceTransportTypeUSB,
+            kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE,
+        ] {
             for terminal: UInt32 in [kAudioStreamTerminalTypeHeadphones, 0x0302, 0x0402] {
                 #expect(Hardware(terminals: [20: terminal], transport: transport).decision() == expected)
             }
-            for terminal: UInt32 in [0, 0x0301, 0x0403, kAudioStreamTerminalTypeSpeaker,
-                                     kAudioStreamTerminalTypeLine, kAudioStreamTerminalTypeHeadsetMicrophone] {
+            for terminal: UInt32 in [
+                0, 0x0301, 0x0403, kAudioStreamTerminalTypeSpeaker,
+                kAudioStreamTerminalTypeLine, kAudioStreamTerminalTypeHeadsetMicrophone,
+            ] {
                 #expect(Hardware(terminals: [20: terminal], transport: transport).decision() == nil)
             }
         }
-        for transport in [kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate,
-                          kAudioDeviceTransportTypeUnknown, kAudioDeviceTransportTypeAirPlay] {
+        for transport in [
+            kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate,
+            kAudioDeviceTransportTypeUnknown, kAudioDeviceTransportTypeAirPlay,
+        ] {
             #expect(Hardware(transport: transport).decision() == nil)
         }
         #expect(Hardware(streams: [20, 21], terminals: [20: 0x0302, 21: 0x0301]).decision() == nil)

@@ -58,7 +58,8 @@ private func runWatchdogChild(_ mode: String) -> Never {
     if mode == "recover" {
         var received: Int32 = 0
         guard sigwait(&mask, &received) == 0, received == SIGTERM,
-              write(STDOUT_FILENO, "T", 1) == 1 else { exit(2) }
+            write(STDOUT_FILENO, "T", 1) == 1
+        else { exit(2) }
         // Keep draining for longer than the one-second escalation grace.
         sleep(1)
         usleep(500_000)
@@ -198,7 +199,7 @@ private func runLauncherFixture(_ helper: String) throws {
         if cloud && fault == "pipe" {
             close(STDIN_FILENO)
             try record("spoken", "closed")
-            sleep(8) // The service must detect a broken pipe before child exit.
+            sleep(8)  // The service must detect a broken pipe before child exit.
             exit(8)
         }
         while let line = readLine() {

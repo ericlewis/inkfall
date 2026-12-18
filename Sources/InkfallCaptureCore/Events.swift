@@ -47,7 +47,8 @@ private struct WireJSON {
         var escaped = false
         while offset < bytes.count {
             if take("\"") {
-                let text = escaped
+                let text =
+                    escaped
                     ? try? JSONDecoder().decode(String.self, from: Data(bytes[start..<offset]))
                     : String(bytes: bytes[(start + 1)..<(offset - 1)], encoding: .utf8)
                 guard let text else { throw malformed }
@@ -122,19 +123,26 @@ func eventName(_ value: Any?) -> String? {
 }
 
 func eventText(_ value: Any?) -> String? {
-    guard let text = value as? String, text.unicodeScalars.contains(where: {
-        !$0.properties.isWhitespace && !(28...31).contains($0.value)
-    }) else { return nil }
+    guard let text = value as? String,
+        text.unicodeScalars.contains(where: {
+            !$0.properties.isWhitespace && !(28...31).contains($0.value)
+        })
+    else { return nil }
     return text
 }
 
 enum EventID: Hashable {
-    case integer(String), text(Data)
+    case integer(String)
+    case text(Data)
 
     init?(_ value: Any?) {
-        if let number = value as? WireJSON.Integer { self = .integer(number.digits) }
-        else if let text = eventText(value) { self = .text(Data(text.utf8)) }
-        else { return nil }
+        if let number = value as? WireJSON.Integer {
+            self = .integer(number.digits)
+        } else if let text = eventText(value) {
+            self = .text(Data(text.utf8))
+        } else {
+            return nil
+        }
     }
 }
 
@@ -239,9 +247,11 @@ final class EventProcessor {
     private var active: [EventID: Line] = [:]
     private var completed = Set<EventID>()
 
-    init(diagnose: Bool = false, schema: Bool = false, marker: String? = nil, trace: Bool = false,
-         study: Bool = false, early: Bool = false,
-         emit: @escaping (Data, Bool) -> Void, log: @escaping (String) -> Void) {
+    init(
+        diagnose: Bool = false, schema: Bool = false, marker: String? = nil, trace: Bool = false,
+        study: Bool = false, early: Bool = false,
+        emit: @escaping (Data, Bool) -> Void, log: @escaping (String) -> Void
+    ) {
         self.emit = emit
         self.log = log
         self.study = study ? SentenceStudy { emit($0, false) } : nil
@@ -301,21 +311,26 @@ final class EventProcessor {
         }
         for task in requests {
             guard let id = EventID(task["id"]), tasks.insert(id).inserted,
-                  let source = task["source"] as? String else { continue }
+                let source = task["source"] as? String
+            else { continue }
             completed.formUnion(active.keys)
             active.removeAll()
             try send(["type": "request_started", "id": "\(runID)-s\(session)-q\(tasks.count)", "source": source])
         }
         // A completion or cancellation in this batch is already known.
         // Never speculate on the same command in that case.
-        let terminal = early ? Set(updates.compactMap { update -> EventID? in
-            let op = update["op"] as? String
-            return op == "ready" || op == "cancelled" ? EventID(update["command_id"]) : nil
-        }) : []
+        let terminal =
+            early
+            ? Set(
+                updates.compactMap { update -> EventID? in
+                    let op = update["op"] as? String
+                    return op == "ready" || op == "cancelled" ? EventID(update["command_id"]) : nil
+                }) : []
         for update in updates {
             guard let key = EventID(update["command_id"]), !completed.contains(key) else { continue }
-            try assemble(update, key: key, at: nanos,
-                         speculate: early && validation != .pending && !terminal.contains(key))
+            try assemble(
+                update, key: key, at: nanos,
+                speculate: early && validation != .pending && !terminal.contains(key))
         }
     }
 
@@ -345,15 +360,16 @@ final class EventProcessor {
                 for piece in draft.consume(update, at: nanos) {
                     let id = line.id ?? nextID()
                     line.id = id
-                    try send(["type":"assistant_delta", "phase":"provisional", "id":id, "text":piece])
+                    try send(["type": "assistant_delta", "phase": "provisional", "id": id, "text": piece])
                 }
             }
         }
         guard op == "ready" else { return }
         active.removeValue(forKey: key)
         guard let command = update["command"] as? EventObject,
-              command["type"] as? String == "computer.ink", command["tool"] as? String == "text1",
-              let text = command["text"] as? String else { return try retract(line) }
+            command["type"] as? String == "computer.ink", command["tool"] as? String == "text1",
+            let text = command["text"] as? String
+        else { return try retract(line) }
         completed.insert(key)
         if let draft = line.draft, !text.utf8.starts(with: draft.released.utf8) {
             try retract(line)

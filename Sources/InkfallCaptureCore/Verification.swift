@@ -28,7 +28,8 @@ package func discoveryOutput(_ command: [String], checking description: String, 
         defer { stop.cancel() }
         let output = try pipe.fileHandleForReading.readToEnd() ?? Data()
         guard exited.wait(timeout: deadline + .seconds(1)) == .success,
-              process.terminationReason == .exit, process.terminationStatus == 0 else {
+            process.terminationReason == .exit, process.terminationStatus == 0
+        else {
             throw DiscoveryError("failed to run \(command[0])")
         }
         return output
@@ -41,8 +42,9 @@ package func discoveryOutput(_ command: [String], checking description: String, 
 package func skydivePID() throws -> Int32 {
     let error = "expected one running Skydive process; use --pid to select one"
     guard let raw = try? discoveryOutput(["/usr/bin/pgrep", "-x", "Skydive"], checking: "Skydive PID"),
-          let pid = Int32(String(decoding: raw, as: UTF8.self).trimmingCharacters(in: .newlines)),
-          pid > 0 else { throw DiscoveryError(error) }
+        let pid = Int32(String(decoding: raw, as: UTF8.self).trimmingCharacters(in: .newlines)),
+        pid > 0
+    else { throw DiscoveryError(error) }
     return pid
 }
 
@@ -51,7 +53,8 @@ package func executablePath(pid: Int32) throws -> URL {
     guard pid > 0 else { throw DiscoveryError("cannot locate process executable") }
     let length = Int(proc_pidpath(pid, &path, UInt32(path.count)))
     guard length > 0, length <= path.count,
-          let value = String(validating: path.prefix(length).map(UInt8.init(bitPattern:)), as: UTF8.self) else {
+        let value = String(validating: path.prefix(length).map(UInt8.init(bitPattern:)), as: UTF8.self)
+    else {
         throw DiscoveryError("cannot locate process executable")
     }
     return URL(fileURLWithPath: value).resolvingSymlinksInPath()
@@ -98,8 +101,9 @@ package struct SkydiveImages: Equatable {
 
     package init(executable: URL) throws {
         guard executable.isFileURL,
-              executable.pathComponents.suffix(4) == ["Skydive.app", "Contents", "MacOS", "Skydive"],
-              executable.resolvingSymlinksInPath().path == executable.path else {
+            executable.pathComponents.suffix(4) == ["Skydive.app", "Contents", "MacOS", "Skydive"],
+            executable.resolvingSymlinksInPath().path == executable.path
+        else {
             throw DiscoveryError("expected the canonical Skydive.app executable")
         }
         let root = executable.deletingLastPathComponent().deletingLastPathComponent()
@@ -116,20 +120,25 @@ package struct SkydiveImages: Equatable {
 
     // A decimal PID requests dynamic validation. Verbose adds a static check.
     package static func signatureCommand(_ target: String, identifier: String, running: Bool = false) -> [String] {
-        let requirement = "-R=identifier \"\(identifier)\" and anchor apple generic " +
-            "and certificate 1[field.1.2.840.113635.100.6.2.6] exists " +
-            "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists " +
-            "and certificate leaf[subject.OU] = \"2DC432GLL2\""
-        return ["/usr/bin/codesign", "--verify", "--strict", running ? "--verbose" : "--deep",
-                requirement, target]
+        let requirement =
+            "-R=identifier \"\(identifier)\" and anchor apple generic "
+            + "and certificate 1[field.1.2.840.113635.100.6.2.6] exists "
+            + "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists "
+            + "and certificate leaf[subject.OU] = \"2DC432GLL2\""
+        return [
+            "/usr/bin/codesign", "--verify", "--strict", running ? "--verbose" : "--deep",
+            requirement, target,
+        ]
     }
 
     package func verifySignatures() throws {
         let app = contents.deletingLastPathComponent().path
-        _ = try discoveryOutput(Self.signatureCommand(app, identifier: Self.appID),
-                                checking: "\(Self.appID) signature for \(app)")
-        _ = try discoveryOutput(Self.signatureCommand(framework.path, identifier: Self.frameworkID),
-                                checking: "\(Self.frameworkID) signature for \(framework.path)")
+        _ = try discoveryOutput(
+            Self.signatureCommand(app, identifier: Self.appID),
+            checking: "\(Self.appID) signature for \(app)")
+        _ = try discoveryOutput(
+            Self.signatureCommand(framework.path, identifier: Self.frameworkID),
+            checking: "\(Self.frameworkID) signature for \(framework.path)")
     }
 
     package func bundleInfo() throws -> [String: Any] {
@@ -160,11 +169,15 @@ package struct SkydiveImages: Equatable {
 
     package func verifyRunning(pid: Int32) throws {
         guard pid > 0 else { throw DiscoveryError("expected a positive Skydive PID") }
-        _ = try discoveryOutput(Self.signatureCommand(String(pid), identifier: Self.appID, running: true),
-                                checking: "\(Self.appID) signature for \(pid)")
-        let output = try discoveryOutput(["/usr/sbin/lsof", "-a", "-nP", "-p", String(pid), "-d",
-                                          "txt", "-F0fDin", executable.path, framework.path],
-                                         checking: "Skydive process mappings")
+        _ = try discoveryOutput(
+            Self.signatureCommand(String(pid), identifier: Self.appID, running: true),
+            checking: "\(Self.appID) signature for \(pid)")
+        let output = try discoveryOutput(
+            [
+                "/usr/sbin/lsof", "-a", "-nP", "-p", String(pid), "-d",
+                "txt", "-F0fDin", executable.path, framework.path,
+            ],
+            checking: "Skydive process mappings")
         try checkMappings(output, pid: pid)
         guard try executablePath(pid: pid).path == executable.path else {
             throw DiscoveryError("Skydive executable changed before attachment")
@@ -195,9 +208,10 @@ package struct CapturePlan {
         let caller = try app.receiveReturn()
         let meter = try? app.meterSites()
         try images.checkUnchanged("during discovery")
-        return CapturePlan(images: images, info: info, appUUID: app.uuid, frameworkUUID: kit.uuid,
-                           getterOffset: UInt64(getter - kit.base), callerOffset: UInt64(caller - app.base),
-                           meter: meter)
+        return CapturePlan(
+            images: images, info: info, appUUID: app.uuid, frameworkUUID: kit.uuid,
+            getterOffset: UInt64(getter - kit.base), callerOffset: UInt64(caller - app.base),
+            meter: meter)
     }
 
     package func verifyRunning(pid: Int32) throws {

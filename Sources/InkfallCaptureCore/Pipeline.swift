@@ -67,7 +67,7 @@ package final class Pipeline: @unchecked Sendable {
     private var processor: EventProcessor!
     package let voiceControl: Int32?
     #if DEBUG
-    package var beforeDecode: (@Sendable () -> Void)?
+        package var beforeDecode: (@Sendable () -> Void)?
     #endif
 
     package init(
@@ -80,10 +80,11 @@ package final class Pipeline: @unchecked Sendable {
         self.stderr = stderr
         voiceControl = options.voiceControl
         decode = Lane("decode", limit: limit)
-        processor = EventProcessor(diagnose: options.diagnose, schema: options.schema,
-                                   marker: options.marker, trace: options.trace, study: options.study, early: options.early,
-                                   emit: { [weak self] in self?.emit($0, delta: $1) },
-                                   log: { [weak self] in self?.log($0) })
+        processor = EventProcessor(
+            diagnose: options.diagnose, schema: options.schema,
+            marker: options.marker, trace: options.trace, study: options.study, early: options.early,
+            emit: { [weak self] in self?.emit($0, delta: $1) },
+            log: { [weak self] in self?.log($0) })
     }
 
     package var shouldStop: Bool { lock.withLock { stopping || failure != nil } }
@@ -101,7 +102,7 @@ package final class Pipeline: @unchecked Sendable {
     package func submit(_ bytes: Data?, at nanos: UInt64 = DispatchTime.now().uptimeNanoseconds) {
         let accepted = decode.submit {
             #if DEBUG
-            self.beforeDecode?()
+                self.beforeDecode?()
             #endif
             guard self.lock.withLock({ self.failure == nil }) else { return }
             guard let bytes else { return self.fail("runtime event validation failed: unreadable event") }
@@ -130,26 +131,24 @@ package final class Pipeline: @unchecked Sendable {
 
     private func emit(_ data: Data, delta: Bool) {
         let accepted = output.submit {
-            do { try self.stdout(data + [10]) }
-            catch { self.fail("output pipe closed") }
+            do { try self.stdout(data + [10]) } catch { self.fail("output pipe closed") }
         }
         if !accepted {
-            if delta { dropped += 1 }
-            else { fail("lost a finalized response or request event") }
+            if delta { dropped += 1 } else { fail("lost a finalized response or request event") }
         }
     }
 
     package func log(_ line: String) {
         let accepted = diagnostics.submit {
-            do { try self.stderr(Data((line + "\n").utf8)) }
-            catch { self.fail("diagnostic pipe closed") }
+            do { try self.stderr(Data((line + "\n").utf8)) } catch { self.fail("diagnostic pipe closed") }
         }
         if !accepted { fail("diagnostic queue overflowed") }
     }
 
     package func finish() throws {
-        if !decode.drain(seconds: 2) { fail("capture worker failed to drain") }
-        else {
+        if !decode.drain(seconds: 2) {
+            fail("capture worker failed to drain")
+        } else {
             if lock.withLock({ failure == nil }) { processor.finish() }
             if dropped > 0 { log("inkfall: dropped \(dropped) output events") }
             if processor.traceTruncated { fail("trace reached its \(EventProcessor.traceLimit)-entry limit") }
@@ -175,10 +174,15 @@ package struct PauseMetrics {
 
     package var report: String {
         var remaining = (count * 95 + 99) / 100
-        let bucket = histogram.firstIndex { remaining -= $0; return remaining <= 0 } ?? 2001
+        let bucket =
+            histogram.firstIndex {
+                remaining -= $0
+                return remaining <= 0
+            } ?? 2001
         let maxMS = Double(longest) / 1e6
         let bound = bucket > 2000 ? maxMS : Double(bucket)
-        return String(format: "inkfall: breakpoint handling to resume count=%d max_ms=%.3f p95_upper_ms=%.3f",
-                      count, maxMS, bound)
+        return String(
+            format: "inkfall: breakpoint handling to resume count=%d max_ms=%.3f p95_upper_ms=%.3f",
+            count, maxMS, bound)
     }
 }

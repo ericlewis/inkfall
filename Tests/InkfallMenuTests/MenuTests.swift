@@ -1,10 +1,11 @@
 import AppKit
 import Foundation
 import InkfallCore
-@testable import InkfallMenuKit
 import SwiftUI
-import Testing
 import TestSupport
+import Testing
+
+@testable import InkfallMenuKit
 
 @MainActor
 private final class MenuHarness {
@@ -146,13 +147,16 @@ struct MenuTests {
         defer { harness.cleanup() }
         var played = 0
         var stopped = 0
-        let sample = ElevenLabsPreview(fetch: { _ in Data([1]) }, play: { _, _ in
-            played += 1
-            return { stopped += 1 }
-        })
+        let sample = ElevenLabsPreview(
+            fetch: { _ in Data([1]) },
+            play: { _, _ in
+                played += 1
+                return { stopped += 1 }
+            })
         let model = harness.makeModel(preview: sample)
-        let voice = ElevenLabsVoice(id: "test", name: "Example", category: nil, labels: [:],
-                                    previewURL: URL(string: "https://example.invalid/sample"))
+        let voice = ElevenLabsVoice(
+            id: "test", name: "Example", category: nil, labels: [:],
+            previewURL: URL(string: "https://example.invalid/sample"))
         let choice = model.selection
         sample.toggle(voice)
         await until { played == 1 }
@@ -237,11 +241,11 @@ struct MenuTests {
         try Data("#!/bin/sh\nexit 1\n".utf8).write(to: file)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
         let manifest = #"""
-        {"version":1,"id":"demo","name":"Demo","features":["stream"],
-         "voices":[{"id":"one","name":"First"},{"id":"two","name":"Second"}],
-         "speed":{"min":0.8,"max":1.4},"options":[{"id":"tone","name":"Tone",
-         "choices":[{"id":"warm","name":"Warm"},{"id":"soft","name":"Soft"}]}]}
-        """#
+            {"version":1,"id":"demo","name":"Demo","features":["stream"],
+             "voices":[{"id":"one","name":"First"},{"id":"two","name":"Second"}],
+             "speed":{"min":0.8,"max":1.4},"options":[{"id":"tone","name":"Tone",
+             "choices":[{"id":"warm","name":"Warm"},{"id":"soft","name":"Soft"}]}]}
+            """#
         try Data(manifest.utf8).write(to: dir.appendingPathComponent("adapter.json"))
         voca.refreshAdapters()
         voca.useEngine(voca.additionalEngines.first { $0.id == "demo" }!, model: nil, voice: "two", speed: 1.2)
@@ -348,8 +352,11 @@ struct MenuTests {
         recovered.bargeIn = false
         recovered.disconnect()
         await until { !recovered.active }
-        #expect(harness.alertMessages.allSatisfy { !$0.contains("private-id") && !$0.contains("test-only") &&
-            !$0.contains("Private Voice") && !$0.contains("Samantha") })
+        #expect(
+            harness.alertMessages.allSatisfy {
+                !$0.contains("private-id") && !$0.contains("test-only") && !$0.contains("Private Voice")
+                    && !$0.contains("Samantha")
+            })
         let restored = harness.makeModel()
         #expect(restored.usingElevenLabs && restored.fallbackVoice == "" && restored.alertsEnabled)
         await restored.setAlertsEnabled(false)
@@ -359,7 +366,8 @@ struct MenuTests {
         let data = try Data(contentsOf: harness.log)
         let rows = try data.split(separator: 10).map { try JSONSerialization.jsonObject(with: $0) as! [Any] }
         let commands = rows.compactMap { $0[1] as? [String: Any] }
-        #expect(commands.compactMap { $0["tts"] as? String } == ["say", "elevenlabs", "elevenlabs", "say", "say", "say"])
+        #expect(
+            commands.compactMap { $0["tts"] as? String } == ["say", "elevenlabs", "elevenlabs", "say", "say", "say"])
         #expect(commands[0]["voice"] as? String == "Samantha")
         #expect(commands[1]["fallback_voice"] as? String == "Samantha")
         #expect(commands[3]["fallback_voice"] == nil && commands[3]["api_key"] == nil)
@@ -402,9 +410,9 @@ struct MenuTests {
         try Data("#!/bin/sh\nexit 1\n".utf8).write(to: script)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
         let json = #"""
-        {"version":1,"id":"radio","name":"Radio","voices":[{"id":"one","name":"Studio"}],
-         "options":[{"id":"room","name":"Room","choices":[{"id":"large","name":"Large"},{"id":"small","name":"Small"}]}]}
-        """#
+            {"version":1,"id":"radio","name":"Radio","voices":[{"id":"one","name":"Studio"}],
+             "options":[{"id":"room","name":"Room","choices":[{"id":"large","name":"Large"},{"id":"small","name":"Small"}]}]}
+            """#
         try Data(json.utf8).write(to: dir.appendingPathComponent("adapter.json"))
         model.refreshAdapters()
         let dropIn = try #require(model.additionalEngines.first { $0.id == "radio" })
@@ -492,8 +500,10 @@ struct MenuTests {
         radio["settings"] = ["room": "large"]
         var smallRoom = radio
         smallRoom["settings"] = ["room": "small"]
-        let commands = [initial, local, uninterrupted, cloud, replacement, vocaCommand, radio, smallRoom, uninterrupted,
-                        ["type": "stop_speaking"]]
+        let commands = [
+            initial, local, uninterrupted, cloud, replacement, vocaCommand, radio, smallRoom, uninterrupted,
+            ["type": "stop_speaking"],
+        ]
         #expect(NSArray(array: events[1...commands.count].map { $0[1] }).isEqual(to: commands))
         // Only one configuration is sent on relaunch, after the key is ready.
         #expect(NSArray(array: events.suffix(3)).isEqual(to: [[51, "started"], [51, cloud], [51, "finished"]]))

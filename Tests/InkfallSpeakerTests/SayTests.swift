@@ -1,7 +1,8 @@
 import Foundation
-@testable import SaySpeaker
-import Testing
 import TestSupport
+import Testing
+
+@testable import SaySpeaker
 
 private let request = #"{"type":"request_started","id":"task","source":"typed"}"#
 private let spoken = #"{"type":"request_started","id":"voice","source":"spoken_summary"}"#
@@ -18,8 +19,10 @@ private final class Playback {
     private var result: Result<Int, SayStream.SpeechError>?
     private var waiters: [CheckedContinuation<Result<Int, SayStream.SpeechError>, Never>] = []
 
-    init(_ directory: URL, bargeIn: Bool = true, timeout: TimeInterval = 4,
-         executable: URL = TestProducts.executable("TestHelper"), name: String = UUID().uuidString) {
+    init(
+        _ directory: URL, bargeIn: Bool = true, timeout: TimeInterval = 4,
+        executable: URL = TestProducts.executable("TestHelper"), name: String = UUID().uuidString
+    ) {
         log = directory.appendingPathComponent(name).path
         precondition(FileManager.default.createFile(atPath: log, contents: nil))
         speaker = SayStream(voice: log, bargeIn: bargeIn, executable: executable, timeout: timeout) { result in
@@ -94,8 +97,8 @@ struct SayTests {
             #expect(interrupted == bargeIn)
             input.accept(response("Old sentence. Remaining words."))
             input.accept(response("New answer.", id: "b"))
-            #expect(input.pending == (bargeIn ? ["New answer."] :
-                                      ["Old sentence.", "Remaining words.", "New answer."]))
+            #expect(
+                input.pending == (bargeIn ? ["New answer."] : ["Old sentence.", "Remaining words.", "New answer."]))
         }
 
         var early = SpeechQueue(early: true)
@@ -164,7 +167,7 @@ struct SayTests {
 
         let failure = Playback(directory)
         failure.send(response("failure"))
-        await failure.wait(success: false) // Report a child failure even with stdin still open.
+        await failure.wait(success: false)  // Report a child failure even with stdin still open.
         let timeout = Playback(directory, timeout: 0.2)
         timeout.send(response("old"))
         await timeout.wait(success: false)
@@ -188,7 +191,7 @@ struct SayTests {
             (["--mode", "complete"], Int32(0), "accepted 1 utterance\n"),
             (["--mode", "stream", "--no-barge-in"], 0, "accepted 2 utterances\n"),
             (["--mode", "bad"], 2, ""),
-            (["--voice"], 2, "")
+            (["--voice"], 2, ""),
         ] {
             let process = Process()
             process.executableURL = TestProducts.executable("SaySpeaker")

@@ -16,6 +16,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check Swift formatting
+        run: |
+          swift package --allow-writing-to-package-directory format
+          git diff --exit-code -- '*.swift'
       - name: Build the CLI and menu app
         run: |
           swift build -c release

@@ -31,8 +31,9 @@ enum Fixture {
         var bufferType: FixtureBuffer.Type?
         if liveKit {
             guard dlopen(args[1], RTLD_NOW | RTLD_LOCAL) != nil,
-                  let type = NSClassFromString("LKRTCDataBuffer"),
-                  class_getInstanceMethod(type, #selector(FixtureBuffer.data)) != nil else { exit(2) }
+                let type = NSClassFromString("LKRTCDataBuffer"),
+                class_getInstanceMethod(type, #selector(FixtureBuffer.data)) != nil
+            else { exit(2) }
             bufferType = unsafeBitCast(type, to: FixtureBuffer.Type.self)
         }
         let packets = try args.dropFirst(2).map { try Data(contentsOf: URL(fileURLWithPath: $0)) }
@@ -47,8 +48,9 @@ enum Fixture {
                     length = index == 1 ? buffer.data().length : liveKitCaller(buffer)
                 } else {
                     length = packet.withUnsafeBytes { bytes in
-                        index == 1 ? mockReceive(0, 0, bytes.baseAddress, bytes.count)
-                                   : expectedCaller(bytes.baseAddress, bytes.count)
+                        index == 1
+                            ? mockReceive(0, 0, bytes.baseAddress, bytes.count)
+                            : expectedCaller(bytes.baseAddress, bytes.count)
                     }
                 }
                 guard length == packet.count else { exit(3) }
@@ -57,7 +59,10 @@ enum Fixture {
                         // An invalid bit would disable the meter if read after revocation.
                         drawMeter(action == "voice-revoked" ? 2 : 0)
                         if action == "voice-flood" {
-                            for _ in 0..<40 { updateMeter(); drawMeter(0) }
+                            for _ in 0..<40 {
+                                updateMeter()
+                                drawMeter(0)
+                            }
                         }
                         if action == "voice" {
                             usleep(470_000)

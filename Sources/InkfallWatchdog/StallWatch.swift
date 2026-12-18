@@ -12,7 +12,8 @@ private struct Snapshot {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout.size(ofValue: info))
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
-              info.pbi_status != SZOMB else { return nil }
+            info.pbi_status != SZOMB
+        else { return nil }
         startSeconds = info.pbi_start_tvsec
         startMicros = info.pbi_start_tvusec
         stopped = info.pbi_status == SSTOP
@@ -20,7 +21,8 @@ private struct Snapshot {
 
     func current(_ pid: pid_t) -> Snapshot? {
         guard let value = Snapshot(pid), value.startSeconds == startSeconds,
-              value.startMicros == startMicros else { return nil }
+            value.startMicros == startMicros
+        else { return nil }
         return value
     }
 }
@@ -29,10 +31,13 @@ struct StallWatch {
     let tap: pid_t
     let target: pid_t
 
-    func run(threshold: Double = 5, tripSignal: Int32 = SIGTERM,
-             progress: () -> Bool = { false }, ready: () -> Bool) -> Int32 {
+    func run(
+        threshold: Double = 5, tripSignal: Int32 = SIGTERM,
+        progress: () -> Bool = { false }, ready: () -> Bool
+    ) -> Int32 {
         guard tap > 1, target > 1, tap != target, tap != getpid(), target != getpid(),
-              let monitor = Snapshot(tap), let app = Snapshot(target), ready() else { return 2 }
+            let monitor = Snapshot(tap), let app = Snapshot(target), ready()
+        else { return 2 }
         var stoppedSince: DispatchTime?
         var lastProgress: DispatchTime?
         var tripped = false
@@ -41,8 +46,7 @@ struct StallWatch {
         func stalled(_ state: Snapshot) -> Bool {
             let now = DispatchTime.now()
             if progress() { lastProgress = now }
-            if state.stopped { stoppedSince = stoppedSince ?? now }
-            else { stoppedSince = nil }
+            if state.stopped { stoppedSince = stoppedSince ?? now } else { stoppedSince = nil }
             if let start = stoppedSince, now >= start + threshold { return true }
             if let pulse = lastProgress, now >= pulse + threshold { return true }
             return false
