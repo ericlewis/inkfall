@@ -77,7 +77,9 @@ package struct SpeechEngine: Identifiable, Equatable {
     }
 
     package func available(in bin: URL) -> Bool {
-        if directory != nil { return AdapterCatalog.installed(id) == self }
+        if let directory {
+            return AdapterCatalog.installed(id, in: directory.deletingLastPathComponent()) == self
+        }
         return FileManager.default.isExecutableFile(atPath: bin.appendingPathComponent(helper).path)
     }
 

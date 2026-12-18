@@ -3,6 +3,33 @@ import InkfallCore
 import Testing
 
 struct AdapterTests {
+    @Test func availabilityUsesTheDiscoveredCatalog() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = root.appendingPathComponent("local", isDirectory: true)
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+
+        let manifest = directory.appendingPathComponent("adapter.json")
+        let json = #"{"version":1,"id":"local","name":"Example"}"#
+        try Data(json.utf8).write(to: manifest)
+        let helper = directory.appendingPathComponent("speak")
+        try Data("#!/bin/sh\nexit 1\n".utf8).write(to: helper)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+
+        let bin = root.appendingPathComponent("unrelated-helpers")
+        let original = try #require(AdapterCatalog.discover(in: root).first)
+        #expect(original.available(in: bin))
+
+        // Whitespace changes the revision even though the parsed manifest is identical.
+        try Data((json + "\n").utf8).write(to: manifest)
+        #expect(!original.available(in: bin))
+        let updated = try #require(AdapterCatalog.discover(in: root).first)
+        #expect(updated.available(in: bin))
+        try files.removeItem(at: helper)
+        #expect(!updated.available(in: bin))
+    }
+
     @Test func validateManifestAndDetectReplacement() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
