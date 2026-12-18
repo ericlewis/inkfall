@@ -162,6 +162,11 @@ private final class MenuService {
             process.standardInput = input
             process.standardOutput = output
             process.standardError = FileHandle.nullDevice
+            // EOF and child exit can arrive in either order. Register before
+            // launch, then deliver the exit after draining the last status.
+            let exited = DispatchGroup()
+            exited.enter()
+            process.terminationHandler = { _ in exited.leave() }
             let fd = input.fileHandleForWriting.fileDescriptor
             guard fcntl(fd, F_SETNOSIGPIPE, 1) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0,
                   (try? process.run()) != nil else {
@@ -190,9 +195,10 @@ private final class MenuService {
                     }
                 }
                 try? reader.close()
-                process.waitUntilExit()
-                let cleanExit = process.terminationReason == .exit && process.terminationStatus == 0
-                DispatchQueue.main.async { report(cleanExit ? "closed" : nil) }
+                exited.notify(queue: .main) {
+                    let success = process.terminationReason == .exit && process.terminationStatus == 0
+                    MainActor.assumeIsolated { report(success ? "closed" : nil) }
+                }
             }
         }
     }

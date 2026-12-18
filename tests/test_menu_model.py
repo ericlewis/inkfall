@@ -36,6 +36,8 @@ for line in sys.stdin:
     if pid == 54:
         os.close(0)
         print('{"state":"listening"}', flush=True)
+        # Status EOF can arrive before capture finishes detaching.
+        os.close(1)
         time.sleep(0.25)
         break
     state = "muted" if command["type"] == "stop_speaking" else "listening"
@@ -125,6 +127,9 @@ struct Test {
         await until { model.ready }
         model.bargeIn = true  // The service has closed stdin.
         await until { !model.active }
+        let log = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/events")
+        let events = try! String(contentsOf: log, encoding: .utf8)
+        precondition(events.hasSuffix("[54, \"finished\"]\n"))
         // A clean exit can beat the workspace removal notification.
         precondition(model.error == nil)
         show([])

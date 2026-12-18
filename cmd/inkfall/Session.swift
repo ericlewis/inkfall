@@ -20,6 +20,35 @@ private struct Control: Decodable {
     }
 }
 
+// Register for exit before launching. A waitUntilExit() started from a
+// different dispatch queue just after pipe EOF can miss the notification.
+private struct Child {
+    let process: Process
+    private let exited = DispatchSemaphore(value: 0)
+
+    init(_ process: Process, onExit: @escaping (Process) -> Void) throws {
+        self.process = process
+        process.terminationHandler = { [exited] child in
+            exited.signal()
+            DispatchQueue.main.async { onExit(child) }
+        }
+        try process.run()
+    }
+
+    func stop(grace: TimeInterval, includeChildren: Bool = false) {
+        guard process.isRunning else { return }
+        // Only signal a group if it belongs to the speaker. Its active
+        // /usr/bin/say subprocess must stop with it.
+        let pid = process.processIdentifier
+        let target = includeChildren && getpgid(pid) == pid ? -pid : pid
+        kill(target, SIGTERM)
+        if exited.wait(timeout: .now() + grace) == .timedOut, process.isRunning {
+            kill(target, SIGKILL)
+            _ = exited.wait(timeout: .now() + 1)
+        }
+    }
+}
+
 final class Session {
     private let tools = Tools()
     private var options: Options
@@ -27,8 +56,8 @@ final class Session {
     private var bargeIn = true
     private var muted = false
     private var listening = false
-    private var capture: Process?
-    private var speaker: Process?
+    private var capture: Child?
+    private var speaker: Child?
     private var input: FileHandle?
     private var stopping = false
     private var signals: [DispatchSourceSignal] = []
@@ -75,15 +104,11 @@ final class Session {
             }
             readLines(pipe.fileHandleForReading, limit: 2 << 20) { try self.forward($0) }
         }
-        process.terminationHandler = { child in
-            DispatchQueue.main.async {
-                self.capture = nil
-                if self.options.service { self.shutdown(child.terminationStatus) }
-                else { self.captureExit = child.terminationStatus; self.finishCLI() }
-            }
+        capture = try Child(process) { child in
+            self.capture = nil
+            if self.options.service { self.shutdown(child.terminationStatus) }
+            else { self.captureExit = child.terminationStatus; self.finishCLI() }
         }
-        try process.run()
-        capture = process
     }
 
     private var captureExit: Int32?
@@ -96,20 +121,16 @@ final class Session {
     private func startSpeaker(_ pipe: Pipe = Pipe()) throws {
         let process = try tools.speaker(options, key: key)
         process.standardInput = pipe
-        process.terminationHandler = { child in
-            DispatchQueue.main.async {
-                guard self.speaker === child else { return }
-                self.speaker = nil
-                if self.options.service || child.terminationStatus != 0 {
-                    self.shutdown(child.terminationStatus == 0 ? 1 : child.terminationStatus)
-                } else {
-                    self.speechExit = child.terminationStatus
-                    self.finishCLI()
-                }
+        speaker = try Child(process) { child in
+            guard self.speaker?.process === child else { return }
+            self.speaker = nil
+            if self.options.service || child.terminationStatus != 0 {
+                self.shutdown(child.terminationStatus == 0 ? 1 : child.terminationStatus)
+            } else {
+                self.speechExit = child.terminationStatus
+                self.finishCLI()
             }
         }
-        try process.run()
-        speaker = process
         if options.service { input = pipe.fileHandleForWriting }
     }
 
@@ -204,27 +225,14 @@ final class Session {
         guard let process = speaker else { return }
         speaker = nil
         input = nil
-        stop(process, grace: 1, includeChildren: true)
-    }
-
-    private func stop(_ process: Process, grace: TimeInterval, includeChildren: Bool = false) {
-        guard process.isRunning else { return }
-        // Foundation creates a process group. Only signal a group if it
-        // belongs to this speaker, including its active /usr/bin/say child.
-        let pid = process.processIdentifier
-        let target = includeChildren && getpgid(pid) == pid ? -pid : pid
-        kill(target, SIGTERM)
-        DispatchQueue.global().asyncAfter(deadline: .now() + grace) {
-            if process.isRunning { kill(target, SIGKILL) }
-        }
-        process.waitUntilExit()
+        process.stop(grace: 1, includeChildren: true)
     }
 
     private func shutdown(_ code: Int32) {
         guard !stopping else { return }
         stopping = true
         stopSpeaker()
-        if let capture { stop(capture, grace: 6) }
+        capture?.stop(grace: 6)
         if options.service, code != 0 {
             try? FileHandle.standardOutput.write(contentsOf: Data("{\"state\":\"error\"}\n".utf8))
         }

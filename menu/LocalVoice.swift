@@ -14,10 +14,12 @@ struct LocalVoice: Identifiable, Hashable {
         say.standardError = FileHandle.nullDevice
         let output = Pipe()
         say.standardOutput = output
+        let exited = DispatchSemaphore(value: 0)
+        say.terminationHandler = { _ in exited.signal() }
         do {
             try say.run()
             let data = output.fileHandleForReading.readDataToEndOfFile()
-            say.waitUntilExit()
+            exited.wait()
             guard say.terminationStatus == 0 else { return [] }
             return parse(String(decoding: data, as: UTF8.self))
         } catch {
