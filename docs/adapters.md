@@ -18,25 +18,41 @@ echo '{"type":"assistant_response","id":"c1","text":"Select Sound in the sidebar
 
 The diagnostic should show `accepted 1 utterance`. Remove `--dry-run` to
 hear the line, or add `--tts elevenlabs` to test cloud request preparation.
-A dry run skips both audio and API calls.
+These dry runs skip playback and API calls.
+
+To test the optional [Voca engine](../adapters/voca/README.md) after
+installation, run the following. Its dry run synthesizes speech locally
+and reports how many chunks it produced without playing them.
+
+```sh
+./run.sh --list-engines
+echo '{"type":"assistant_response","id":"c1","text":"Select Sound in the sidebar."}' |
+  ./run.sh --stdin --tts voca --model tiny --voice a000 --speed 1.1 --dry-run
+```
 
 ## Write a caption adapter
 
 Start with a terminal that prints complete lines. Save this as
-`captions.py` in a scratch directory. You can replace `print` with
+`captions.swift` in a scratch directory. You can replace the output with
 your own display or speech queue later.
 
-```python
-import json
-import sys
+```swift
+import Foundation
 
-seen = set()
-for line in sys.stdin:
-    event = json.loads(line)
-    if event["type"] != "assistant_response" or event["id"] in seen:
-        continue
-    seen.add(event["id"])
-    print(event["text"], flush=True)
+struct Event: Decodable {
+    let type: String
+    let id: String
+    let text: String?
+}
+
+let decoder = JSONDecoder()
+var seen = Set<String>()
+while let line = readLine() {
+    guard let event = try? decoder.decode(Event.self, from: Data(line.utf8)),
+          event.type == "assistant_response", let text = event.text,
+          seen.insert(event.id).inserted else { continue }
+    try FileHandle.standardOutput.write(contentsOf: Data((text + "\n").utf8))
+}
 ```
 
 Try this in the same directory. The fragment and completed line share an
@@ -44,7 +60,8 @@ ID, and the last event repeats the completion. You should see just
 `Open System Settings.` once.
 
 ```sh
-/usr/bin/python3 captions.py <<'JSONL'
+xcrun swiftc captions.swift -o captions
+./captions <<'JSONL'
 {"type":"request_started","id":"q1","source":"typed"}
 {"type":"assistant_delta","id":"c1","text":"Open "}
 {"type":"assistant_response","id":"c1","text":"Open System Settings."}
@@ -66,7 +83,7 @@ From the Inkfall repository, replace the path below with the path to your
 adapter. `--pipe` writes one event per line to stdout. Diagnostics go to stderr.
 
 ```sh
-./run.sh --unsafe-live --pipe | /usr/bin/python3 /path/to/captions.py
+./run.sh --unsafe-live --pipe | /path/to/captions
 ```
 
 For a quick look at completed lines with `jq`, use this filter.
@@ -130,15 +147,18 @@ until the completed command confirms a matching prefix.
 - **Whole lines** are the default. The first can play while the next is
   still being drawn.
 - **Sentence chunks** are available with `--tts say --mode stream`.
-  Splitting a verified line changes phrasing and queueing. It doesn’t make
-  the text available sooner.
+  The adapter queues complete sentences from verified `assistant_delta`
+  fragments, then speaks any remaining text from `assistant_response`.
+  A line that arrives without fragments plays whole, even in stream mode.
 - **ElevenLabs** receives a whole line and [streams audio](https://elevenlabs.io/docs/api-reference/text-to-speech/stream)
   back as it’s generated.
+- **Voca** splits a completed line into chunks and synthesizes each one on
+  your Mac. The model stays loaded between lines.
 
 ### Interruption and backpressure
 
 Keep reading events during playback. Otherwise a new request has to wait
-behind the speech it was supposed to interrupt. Both adapters enable
+behind the speech it was supposed to interrupt. The built-in adapters enable
 barge-in by default. A custom adapter can ignore `request_started`.
 
 The capture helper always discards unfinished commands when Skydive registers
@@ -151,6 +171,7 @@ the count on exit. Check the received prefix against the final text before
 removing it. Inkfall exits with an error if it loses a completed line or
 a request event, or if the output pipe breaks.
 
-See the [macOS adapter](../adapters/say/speak.py) for sentence buffering and
-the [ElevenLabs adapter](../adapters/elevenlabs/ElevenLabsStream.swift) for
-streamed PCM playback and cancellation.
+See the [macOS adapter](../adapters/say/SayStream.swift) for sentence buffering,
+[Voca](../adapters/voca/VocaStream.swift) for discarding synthesis results
+after an interruption, and [ElevenLabs](../adapters/elevenlabs/ElevenLabsStream.swift)
+for streamed PCM playback and cancellation.

@@ -24,8 +24,9 @@ For a new issue, include the following.
 
 Use an Apple silicon Mac with [Xcode 27](https://developer.apple.com/xcode/system-requirements).
 The ElevenLabs player uses the macOS 27 SDK. The deployment target is
-macOS 14. The capture helper uses Xcode’s LLDB bindings, and the Python
-code needs no packages from pip.
+macOS 14. The Swift capture helper uses Xcode’s LLDB framework and the
+[public C++ headers](vendor/lldb/README.md) included in this repository.
+The standard build and test suite run offline.
 
 Quit Inkfall before rebuilding the menu app.
 
@@ -33,22 +34,30 @@ Quit Inkfall before rebuilding the menu app.
 xcodebuild -version
 ./run.sh --help
 ./menu.sh --build
-/usr/bin/python3 -m unittest discover -s tests
+make test
 ```
 
 The commands above leave Skydive alone. The [macOS workflow](.github/workflows/macos.yml)
-also checks the app signature and runs both bundled voice adapters with
-sample text. It runs on pull requests to `main` or by manual dispatch.
+checks the app signature and runs the macOS and ElevenLabs adapters in
+dry-run mode. It runs on pull requests to `main` or by manual dispatch.
+
+`make test` includes Voca stream and interruption tests without model
+downloads. After [installing Voca](adapters/voca/README.md#get-started),
+run `./adapters/voca/test.sh` for silent synthesis checks across all eight
+voices on both models. Run `./menu.sh --build` again to include those
+models in the signed app.
 
 ## Find the code
 
 | If you’re changing | Start here | Useful test |
 | --- | --- | --- |
-| Menu controls and connection state | [MenuModel](menu/MenuModel.swift) | [Menu lifecycle](tests/test_menu_model.py) |
-| CLI flags and the private service | [Options](cmd/inkfall/Options.swift) and [Session](cmd/inkfall/Session.swift) | [Launcher](tests/test_run.py) and [service](tests/test_service.py) |
-| Signature checks and automatic discovery | [Verification](verification.py) and [discovery](discovery.py) | [Identity](tests/test_verification.py) and [discovery](tests/test_discovery.py) |
-| Capture and validated events | [Capture helper](inkfall.py) and [validator](event_validation.py) | [Event validation](tests/test_event_validation.py) and [assembly](tests/test_responses.py) |
-| Playback or cancellation | [macOS](adapters/say/speak.py) and [ElevenLabs](adapters/elevenlabs/ElevenLabsStream.swift) | [Interruptions](tests/test_speech_interrupt.py) and [streaming](tests/test_elevenlabs.py) |
+| Menu controls and connection state | [MenuModel](menu/MenuModel.swift) | [Menu lifecycle](tests/MenuTests.swift) |
+| CLI flags and the private service | [Options](cmd/inkfall/Options.swift) and [Session](cmd/inkfall/Session.swift) | [Launcher and service](tests/LauncherTests.swift) |
+| Signature checks and automatic discovery | [Verification](capture/Verification.swift) and [discovery](capture/Discovery.swift) | [Identity and discovery](tests/DiscoveryTests.swift) |
+| Capture and validated events | [Debugger](capture/Debugger.swift) and [validator](capture/Events.swift) | [Debugger fixtures](tests/DebuggerTests.swift) and [events](tests/EventTests.swift) |
+| Stall recovery | [Watchdog](watchdog/StallWatch.swift) | [Recovery](tests/WatchdogTests.swift) |
+| Playback or cancellation | [macOS](adapters/say/SayStream.swift) and [ElevenLabs](adapters/elevenlabs/ElevenLabsStream.swift) | [Interruptions](tests/SayTests.swift) and [streaming](tests/ElevenLabsTests.swift) |
+| Voca models, voices and speed | [Engine catalog](shared/SpeechEngine.swift) and [Voca stream](adapters/voca/VocaStream.swift) | [Stream tests](adapters/voca/tests/StreamTests.swift) and [model checks](adapters/voca/test.sh) |
 
 For a new voice, start with the [adapter guide](docs/adapters.md).
 The JSON Lines interface lets you test a player independently of capture.

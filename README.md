@@ -38,8 +38,8 @@ Inkfall takes no screenshots, uses no OCR and leaves Skydive.app untouched.
   <img align="right" src="assets/menu-light.png" width="302" alt="Inkfall menu preview with Samantha selected, barge-in on, and automatic connection off">
 </picture>
 
-**Choose a voice.** Pick an installed macOS voice for local playback
-with no API key, or stream audio from [ElevenLabs](#elevenlabs).
+**Choose a voice.** Listen locally with macOS or [Voca](#voca), or
+stream audio from [ElevenLabs](#elevenlabs).
 
 **Interrupt with a follow-up.** Speak or type a new request to cut
 playback short. Turn off **Barge-in** when you want the queued lines
@@ -48,7 +48,7 @@ to finish.
 **Follow Skydive.** Turn on **Auto-connect** to start listening when
 Skydive opens. Inkfall disconnects when Skydive quits.
 
-**Use the same feed in your app.** Both players read
+**Use the same feed in your app.** All three players read
 [JSON Lines](docs/adapters.md). Pipe the stream into a local speech model,
 a caption window or a file.
 
@@ -69,7 +69,7 @@ cd inkfall
 > [!WARNING]
 > Live capture is experimental. LLDB briefly pauses Skydive to copy each
 > event. A stalled debugger can freeze the app. An independent watchdog
-> stops capture if Skydive stays paused for five seconds.
+> stops capture if the debugger stops making progress for five seconds.
 
 1. Open Skydive and click the **waveform** in your Mac’s menu bar.
 2. Click **Connect**. When you see **Listening**, try the demo below
@@ -95,7 +95,8 @@ with Skydive closed.
 
 | Control | What happens |
 | --- | --- |
-| **Voice** | Pick **System Default**, a voice grouped by language, or **ElevenLabs…**. Switching voices stops the previous voice and clears its queue. Capture stays connected. |
+| **Voice** | Choose **System Default**, **Mac Voices**, a voice under **Local Models**, or **ElevenLabs…**. Switching voices stops the previous voice and clears its queue. Capture stays connected. |
+| **Speed** | Appears for Voca. Set the rate from 0.8× to 1.5×. A change stops current playback and applies to the next line. |
 | **Barge-in** | On by default. A new request stops speech and clears queued lines. Changing this switch leaves the current playback alone. |
 | **Stop Speaking** | Silence the rest of this reply. Speech resumes with the next request, even if barge-in is off. |
 | **Auto-connect** | Off by default. Enable it to connect when one Skydive instance is running. Inkfall disconnects when that instance quits. |
@@ -111,13 +112,30 @@ After a manual disconnect, use **Connect** to resume or reopen Skydive.
 
 | Engine | What streams | Where speech runs | What you need |
 | --- | --- | --- | --- |
-| [macOS `say`](adapters/say/speak.py) | Complete lines, or sentence chunks with `--mode stream` | On your Mac | An installed voice. No API charges. |
+| [macOS `say`](adapters/say/SayStream.swift) | Whole lines by default. In `--mode stream`, verified fragments can play as sentences. | On your Mac | An installed voice. No API charges. |
+| [Tiny Voca and Micro Voca](#voca) | Sentence chunks from completed English lines | On your Mac | One-time model download. No API key. |
 | [ElevenLabs](#elevenlabs) | Audio as it arrives for each completed line | ElevenLabs synthesizes speech and your Mac plays it | A voice ID and API key. Usage charges may apply. |
 | [Your adapter](docs/adapters.md) | JSON Lines with reply text and request events | Wherever you run it | A program that reads standard input |
 
-Both included players support barge-in. Inkfall [waits for each line
+All three players support barge-in. Inkfall [waits for each line
 to be confirmed](docs/adapters.md#what-streams-and-when) before sending
 it to a voice.
+
+### Voca
+
+[Voca](adapters/voca/README.md) adds eight English voices and two local
+models. Run setup once to download and verify the models and their
+dependencies. The CLI can use them immediately. For the menu app, quit
+Inkfall before rebuilding.
+
+```sh
+./adapters/voca/setup.sh
+./menu.sh
+```
+
+Under **Voice → Local Models**, pick **Tiny Voca** or **Micro Voca**,
+then select a voice. Both run offline. To check the installation without
+opening Skydive or playing audio, [try a sample line](docs/adapters.md#try-a-line-without-skydive).
 
 ### ElevenLabs
 
@@ -125,8 +143,9 @@ Choose **Voice → ElevenLabs…**, enter a voice ID and API key, and click
 **Use ElevenLabs**. The app keeps the key in memory for this session.
 The next time you open Inkfall, it starts with a local voice.
 
-The adapter uses `eleven_flash_v2_5`. Its [streaming tests](tests/test_elevenlabs.py)
-use simulated audio. Live ElevenLabs playback remains unverified.
+The adapter streams audio from `eleven_flash_v2_5`. In an
+[end-to-end test](RELEASE_NOTES.md#validation), a spoken follow-up in Skydive
+interrupted a story mid-sentence and ElevenLabs read the new reply aloud.
 
 ## Command line
 
@@ -136,6 +155,9 @@ on first use and after source changes. You can also run `.build/inkfall`
 directly. Press **Ctrl-C** to stop.
 
 ```sh
+# Check the installed build without starting or attaching to Skydive
+./run.sh --discover /Applications/ChatGPT.app/Contents/Resources/Skydive.app
+
 # Listen with the system voice and interrupt with a new request
 ./run.sh --unsafe-live
 
@@ -144,6 +166,10 @@ directly. Press **Ctrl-C** to stop.
 
 # Choose an installed voice. List available names with say -v '?'
 ./run.sh --unsafe-live --voice Samantha
+
+# List engines and try a local Voca voice after setup
+./run.sh --list-engines
+./run.sh --unsafe-live --tts voca --model micro --voice sm3 --speed 1.1
 
 # Use ElevenLabs with ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID set
 ./run.sh --unsafe-live --tts elevenlabs
@@ -173,14 +199,15 @@ all playback options.
 flowchart LR
     S[Skydive] -->|Drawing commands and tasks| I[Inkfall]
     I -->|JSON Lines| M[macOS voice]
+    I -->|JSON Lines| V[Voca local model]
     I -->|JSON Lines| E[ElevenLabs player]
     I -->|Standard output| A[Your adapter]
 ```
 
 The menu app runs the [Swift CLI](cmd/inkfall) as a private child process.
-It sends settings to the CLI and receives connection status. The
-[capture helper](inkfall.py) extracts the text, and your selected player
-handles speech. You can switch voices without reconnecting to Skydive.
+It sends settings to the CLI and receives connection status. A separate
+[Swift helper](capture/Debugger.swift) calls LLDB directly to capture text.
+Switching voices leaves that helper connected.
 
 Inkfall [verifies signatures and finds the capture locations](docs/capture.md)
 each time you connect. If it can’t verify the installed files, it refuses
@@ -188,7 +215,7 @@ to attach. Once attached, it checks the event format before forwarding text.
 
 ## Privacy and safety
 
-Inkfall keeps no reply history. The menu remembers your local voice,
+Inkfall keeps no reply history. The menu remembers your local voice and speed,
 **Barge-in** and **Auto-connect**. The request event omits your prompt,
 but the answer can repeat information you gave Skydive.
 
@@ -205,6 +232,8 @@ See the [security policy](SECURITY.md) for details and private reporting.
 - **Listening ends before you hear anything.** Send a new request within
   two minutes of connecting. After an update, try the
   [offline compatibility check](docs/capture.md#check-a-build-without-attaching).
+- **Voca is missing from the menu.** Check `./run.sh --list-engines`.
+  If Voca is installed, quit Inkfall and run `./menu.sh` to bundle it.
 - **You see replies but hear nothing.** Check the mute status and
   [test the player separately](docs/adapters.md#try-a-line-without-skydive).
 
@@ -216,14 +245,13 @@ See the [security policy](SECURITY.md) for details and private reporting.
 The next checks build on the [live results and simulations](RELEASE_NOTES.md#validation).
 
 - [ ] Verify automatic discovery and reply capture on a second Skydive build.
-- [ ] Test barge-in against live ElevenLabs audio and confirm that
-      queued lines from the previous reply stay silent.
+- [x] Verify barge-in with a spoken Skydive request and live ElevenLabs audio.
 
 ## Development and contributing
 
 ```sh
 ./menu.sh --build
-/usr/bin/python3 -m unittest discover -s tests
+make test
 ```
 
 These commands build the app and run the offline suite without attaching
@@ -245,5 +273,7 @@ LiveKit or ElevenLabs.
 
 ## License
 
-[MIT](LICENSE) © 2026 Eric Lewis. The license covers Inkfall’s code and
-documentation. Skydive and third-party services have their own terms.
+[MIT](LICENSE) © 2026 Eric Lewis. The [LLDB headers](vendor/lldb/README.md)
+retain their [LLVM license](vendor/lldb/LICENSE.TXT). [Voca’s models and
+dependencies](adapters/voca/README.md#implementation-and-tests), Skydive
+and third-party services have their own terms.

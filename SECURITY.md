@@ -25,7 +25,12 @@ copies of the Skydive binaries.
   lines Inkfall emits. The outgoing request marker omits the prompt. A
   reply can still repeat private information or include a drawn annotation.
   Treat the output of `--pipe` and any saved JSONL as sensitive.
-- **Speech.** macOS playback runs locally. Selecting ElevenLabs sends
+- **Local speech.** macOS voices and Voca synthesize speech on your Mac.
+  [Voca setup](adapters/voca/README.md#get-started) downloads models and
+  dependencies from Hugging Face, GitHub and the npm registry. It checks
+  the downloads against [pinned hashes](adapters/voca/SHA256SUMS) before
+  building. Voca playback works offline.
+- **Cloud speech and custom adapters.** Selecting ElevenLabs sends
   completed lines to its API. Stopping playback cannot recall text that
   has already been sent. Check what a custom adapter stores or transmits.
 - **Credentials.** The menu keeps the ElevenLabs key in memory for the

@@ -18,7 +18,7 @@ example.
 }
 ```
 
-[The capture helper](../inkfall.py) waits for `ready` and sends
+[The event processor](../capture/Events.swift) waits for `ready` and sends
 `command.text` to the [adapter](adapters.md). If Skydive draws an annotation
 with the same command, Inkfall can’t distinguish it from a line of the
 answer. It has no view of the underlying screen.
@@ -26,26 +26,28 @@ answer. It has no view of the underlying screen.
 ## Check a build without attaching
 
 ```sh
-/usr/bin/python3 inkfall.py --discover /Applications/ChatGPT.app/Contents/Resources/Skydive.app
+./run.sh --discover /Applications/ChatGPT.app/Contents/Resources/Skydive.app
 ```
 
-The report includes file hashes, image UUIDs, and the two discovered
-addresses. Look for `signatures_verified` and `hooks_verified`. Offline
+The report includes file hashes, image UUIDs and two offsets. The
+`getter_offset` is relative to LiveKitWebRTC and `caller_offset` is
+relative to Skydive. Inkfall resolves each against its loaded image.
+Look for `signatures_verified` and `hooks_verified`. Offline
 discovery leaves `runtime_events` set to `unchecked`. An app version
 number alone tells you very little about compatibility.
 
 ### What happens when you connect
 
-1. **Before attachment**, [verification](../verification.py) checks the
+1. **Before attachment**, [verification](../capture/Verification.swift) checks the
    Developer ID signatures, OpenAI team ID and identifiers of Skydive and
-   LiveKitWebRTC. [Discovery](../discovery.py) inspects the arm64 code
+   LiveKitWebRTC. [Discovery](../capture/Discovery.swift) inspects the arm64 code
    and Objective-C metadata using Xcode’s `dyld_info`. Inkfall requires
    one matching receive call and one matching dispatch site in
    `-[LKRTCDataBuffer data]`. It checks that the selected process maps
    those same files. Any failure here prevents attachment.
 2. **Before the first breakpoint**, Inkfall checks the loaded image
    paths and UUIDs against the inspected files.
-3. **Before the first output**, the [event validator](../event_validation.py)
+3. **Before the first output**, the [event validator](../capture/Events.swift)
    requires a recognized task or a complete `text1` command. Inkfall
    detaches with an error if neither arrives within 120 seconds or 256
    messages. It validates subsequent batches too. One malformed update
@@ -55,8 +57,8 @@ number alone tells you very little about compatibility.
 
 > [!WARNING]
 > An early prototype froze Skydive. LLDB can still stall. A separate
-> [watchdog](../watchdog.py) intervenes after five seconds of continuous
-> suspension. Shorter pauses are possible.
+> [watchdog](../watchdog/StallWatch.swift) intervenes after five seconds of
+> suspension or missing debugger progress. Shorter pauses are possible.
 
 When Skydive asks LiveKit for an incoming WebRTC buffer, LiveKit prepares
 the pointer and length for `+[NSData dataWithBytes:length:]`. At that
@@ -69,10 +71,21 @@ worker queue overflows or fails to drain, capture ends with an error.
 [Measurements and live test history](../RELEASE_NOTES.md#validation) cover
 one Skydive build.
 
+macOS can suspend a task for a breakpoint without flagging the process as
+stopped. The debugger loop signals the watchdog after resuming and during
+idle periods when the target is running. If progress stops, the watchdog
+asks the capture helper to detach. If the helper remains stuck for another
+second, the watchdog terminates the helper. It never signals Skydive.
+
 ## What runs on your Mac
 
-The [Swift CLI](../cmd/inkfall/Main.swift) launches the capture helper with
-Xcode’s LLDB Python bindings. In terminal mode, an anonymous pipe connects it
+The [Swift CLI](../cmd/inkfall/Main.swift) launches a separate Swift helper.
+It calls LLDB’s public SB API directly through Swift C++ interoperability.
+The [headers](../vendor/lldb/README.md) are build inputs. Xcode supplies
+the LLDB framework, which loads its own Python runtime. Inkfall ships no
+Python scripts and needs no separate Python installation.
+
+In terminal mode, an anonymous pipe connects the capture helper
 directly to the selected speech adapter. `--pipe` exposes that same output
 on stdout.
 
@@ -91,7 +104,7 @@ service to stop audio and detach.
 | Symptom | What to check |
 | --- | --- |
 | Connect is unavailable | Open Skydive first. If several copies are running, choose the matching PID. In Terminal, use `pgrep -x Skydive` and `--pid PID`. |
-| The build can’t find LLDB | Run `xcode-select -p`. Inkfall needs the full Xcode developer directory and its LLDB Python package. |
+| The build can’t find LLDB | Check `xcode-select -p` and select full Xcode. If you moved Xcode, rebuild with `make -B all` and then run `./menu.sh --build`. |
 | Connection fails after an update | Run the offline check above. If it passes, disconnect the menu and try `./run.sh --unsafe-live --dry-run` for diagnostics. Live capture still attaches in this mode. |
 | Listening ends before a reply | Ask a new question within two minutes of connecting. An unsupported event format can also end capture. |
 | A voice stays silent | Check the selected voice with `say -v '?'` and try the [offline sample](adapters.md#try-a-line-without-skydive). A muted session waits for the next request. |
@@ -101,11 +114,13 @@ service to stop audio and detach.
 <summary>Inspect event timing without printing replies</summary>
 
 ```sh
-/usr/bin/python3 inkfall.py --unsafe-live --trace-updates > /dev/null
+.build/InkfallCapture --unsafe-live --trace-updates > /dev/null
 ```
 
 The trace writes up to 512 entries to stderr, including timestamps, command
-states, text lengths, and prefix checks. Press **Ctrl-C** when done.
+states, text lengths, and prefix checks. Press **Ctrl-C** when done. If
+the trace exceeds that limit, the helper reports truncation and returns
+a nonzero exit status on shutdown.
 Use `--diagnose` for event names or `--diagnose-schema` for command fields.
 The `--marker` option can locate a known test phrase. The phrase is visible
 in process arguments, so use only non-sensitive test text.
@@ -120,17 +135,18 @@ Run from the repository root with full Xcode selected. Start with the
 ```sh
 ./menu.sh --build
 /usr/bin/codesign --verify --deep --strict .build/Inkfall.app
-/usr/bin/python3 -m unittest discover -s tests
+make test
 ```
 
 Run the debugger fixtures separately. The first starts a small test
-program and checks capture, resume, backpressure and detach. The second
+program and checks capture, resume, backpressure and detach. It deliberately
+stalls that test process for five seconds to verify recovery. The second
 also requires the LiveKit framework bundled with ChatGPT in
 `/Applications/ChatGPT.app`.
 
 ```sh
-/usr/bin/python3 tests/test_mock.py
-/usr/bin/python3 tests/test_getter_integration.py
+make test-debugger
+make test-livekit
 ```
 
 Both fixtures attach LLDB only to their own test processes. They verify

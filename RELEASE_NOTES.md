@@ -13,42 +13,79 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 - Watches for Skydive opening and closing. Auto-connect is opt-in. The menu
   remembers the two switches and the local voice. Cloud settings last only
   for the current app session.
+- Adds optional [Tiny Voca and Micro Voca](adapters/voca/README.md) for
+  on-device English speech. `--list-engines` shows installation status and
+  Voca’s models, voice IDs and speed range. Use `say -v '?'` for installed
+  macOS voices. Standard builds skip model downloads.
 - Replaces the Bash playback pipeline with a compiled Swift CLI. The menu
   runs the same CLI as a private child service. Changing voices replaces
-  the player without reattaching. Xcode’s LLDB Python bindings and the
-  Python controller for macOS `say` remain in use.
+  the player without reattaching. The capture helper, watchdog, local
+  speech controller and test suite now run in Swift. The helper calls
+  LLDB directly through its public C++ API. Xcode's framework still
+  loads its own Python runtime.
 - Captures decrypted Skydive data-channel events from the inspected build,
   selects completed `computer.ink` / `text1` commands, and writes their text as
   JSON Lines. It does not use OCR or modify Skydive.app.
 - Replaces the fixed build requirement with Developer ID, process identity,
   and hook checks before attachment. Live capture validates incoming commands
   and tasks before sending data to adapters. A malformed batch stops capture.
-- Run `/usr/bin/python3 inkfall.py --discover /path/to/Skydive.app` to check
+- Run `./run.sh --discover /path/to/Skydive.app` to check
   an installed bundle offline. The report replaces `matches_live_pins` with
   `signatures_verified`, `hooks_verified`, and `runtime_events`. The last
   field is `unchecked` because offline discovery observes no live traffic.
-- Exposes the JSONL stream directly with `./run.sh --unsafe-live --pipe` for
-  independent consumers. The local macOS `say` adapter and optional
-  ElevenLabs adapter also accept JSON Lines directly with `--stdin`.
+- Exposes the JSONL stream directly with `./run.sh --unsafe-live --pipe`.
+  The CLI can also read JSON Lines from `--stdin` and route them to macOS
+  `say`, ElevenLabs or an installed Voca player with Skydive closed.
 - Emits a text-free `request_started` event when a new typed or spoken task is
-  registered. Both adapters interrupt active and queued playback by default.
+  registered. All three players interrupt active and queued playback by default.
   Use `--no-barge-in` or turn off **Barge-in** in the menu to let it finish.
   The JSON Lines stream is unchanged.
 
 ## Validation
 
+- A silent live check of the signed Swift helper produced one spoken request
+  event followed by one matching “amber kite” line. Capture exited cleanly.
+  Across 100 stops the p95 upper bound was 1 ms and the maximum was 6.592 ms
+  from handling the breakpoint to the return of the resume call. This excludes
+  LLDB event delivery and the delay until the target runs again.
+- In a live test with the Swift capture helper and ElevenLabs, the listener
+  interrupted a lighthouse story by asking Skydive to say “Blue lantern.”
+  The story stopped and the replacement played. The first matching text line
+  arrived about 140 ms after the spoken request event. Audio latency wasn’t
+  measured. Two matching text commands arrived. The test didn’t establish
+  whether the replacement played twice. Capture detached and the player
+  exited cleanly.
+- The Swift port matched the previous offline discovery report on all
+  12 fields. Synthetic debugger tests cover invalid batches, slow consumers,
+  caller filtering, bounded reads and recovery from a forced breakpoint
+  stall. The watchdog detected a deliberately blocked debugger in about
+  five seconds and left a six-second idle session connected.
 - Silent tests cover both playback preferences, changing voices during a
   session, silencing a reply until the next request, workspace launch and
   exit events, and cleanup when either menu pipe closes.
-- The locally signed app passed signature verification. Both bundled
-  adapters accepted sample JSON Lines with `--stdin --dry-run`. The README
-  shows the SwiftUI menu rendered with example state.
+- Clean builds passed signature verification with and without Voca. The
+  signed app accepted `--stdin --dry-run` for all three players. Voca
+  generated PCM audio for all 16 model and voice combinations in silent
+  tests. The README shows the SwiftUI menu rendered with example state.
+
+### Earlier checks
+
+The following Skydive capture results predate the Swift port. The
+standalone ElevenLabs check used simulated input.
+
 - A controlled on-screen reply, “This is tap test seven.”, matched the captured
   `assistant_response` text exactly. The local speech consumer accepted one
   utterance in a live dry run; the tap detached and Skydive resumed.
 - Offline response, launcher, and trace tests passed. A mock process verified
   debugger attach, event extraction, resume, and detach. A simulated ElevenLabs
   stream covered playback, cancellation, and service errors.
+- The bundled player streamed live ElevenLabs audio using `eleven_flash_v2_5`.
+  The listener heard “Copper moon” in the playback check. In a second test,
+  we sent a lighthouse story through `--stdin`, followed 3.01 seconds later by
+  a simulated `request_started` event. The listener confirmed the story stopped
+  mid-sentence, the queued “Red umbrella” stayed silent, and only “Blue lantern”
+  followed.
+  The replacement finished playing 1.36 seconds after the event.
 - A longer live reply produced pre-`ready` `append` chunks, but those raw chunks
   did not prefix the final displayed text. They are not sent to speech early.
 - A controlled voice steer created two distinct `spoken_summary` tasks before
@@ -77,16 +114,14 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
   same checks. If no compatible task or completed text command arrives within
   120 seconds or 256 messages, Inkfall detaches and exits with an error.
 - LLDB can pause Skydive. An early prototype froze the app. The independent
-  watchdog ends the tap if Skydive stays stopped for five seconds. Shorter
-  pauses are still possible.
+  watchdog intervenes after five seconds of suspension or missing debugger
+  progress. Shorter pauses are still possible.
 - One `text1` command can represent just part of an answer. An annotation
   drawn with the same command can also appear in the JSON Lines stream.
-- `--mode stream` currently divides verified text into speech chunks after
-  `ready`; it has not been shown to start speech while Skydive is still
-  generating the visible text.
-- Live ElevenLabs playback remains unverified. The optional adapter sends
-  completed lines to ElevenLabs. The menu holds the key in memory for the
-  current session. Terminal users supply `ELEVENLABS_API_KEY`.
+- In `--mode stream`, macOS `say` can split verified fragments into
+  sentences after `ready`. A line without fragments still plays whole.
+- The ElevenLabs player sends completed lines to its API. The menu holds the API
+  key in memory for the session. Terminal users supply `ELEVENLABS_API_KEY`.
 - Barge-in depends on Skydive registering a new task, which happens after
   speech begins. Capture discards unfinished lines at that point regardless
   of the playback preference. A later command carries no task ID and could
