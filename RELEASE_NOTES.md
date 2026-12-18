@@ -5,13 +5,33 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 
 ## What it does
 
+- Adds optional [OpenAI, OpenRouter and Hugging Face players](adapters/cloud/README.md).
+  Use them directly or install profiles for the menu and CLI. The default
+  build leaves them out. OpenAI uses Realtime by default.
+- Wraps long voice names in the **Voice** menu and exposes the full
+  selection to VoiceOver in both the menu bar and the Skydive controls.
+- Opens the controls on every waveform click. **Stop Speaking** and
+  **Stop Preview** stay inside the controls. The waveform follows the
+  input bar during drags and sits at the orb’s upper right to keep
+  Skydive’s stop button clear, even with long task labels. It reserves
+  room for the expanded input when the field width is unknown. Dragging
+  Skydive dismisses the floating controls once the window moves.
+- Plays ElevenLabs samples from either picker. **Stop Preview** stops
+  the sample without interrupting replies. A built-in player reporting
+  active speech cancels pending and playing previews.
+- Keeps the waveform in sync if playback starts before the service
+  reports readiness. When Accessibility misses a sample, the button
+  can still follow a single compact panel using window geometry.
 - Adds a menu option to use a macOS voice when the preferred player fails.
   Optional macOS notifications report errors and fallback activation.
   Both settings start off. The fallback never replaces the saved preference.
 - Adds a [silent sentence study](docs/capture.md#measure-early-sentences)
-  that compares two draft prefixes with the completed text and measures
+  that compares three draft prefixes with the completed text and measures
   possible lead time. It never starts a voice adapter or changes normal
   playback timing.
+- Adds CLI-only [early sentence output](docs/adapters.md#experimental-early-sentences)
+  for macOS speech and `--pipe`. The opt-in mode combines preview text
+  and deltas. It marks provisional sentences and retracts corrected lines.
 - Adds a searchable ElevenLabs voice list in the menu. Search locally and
   select a voice by name. Manual ID entry is available for keys without
   permission to list voices. The menu saves the API key in macOS Keychain
@@ -53,7 +73,7 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
   field is `unchecked` because offline discovery observes no live traffic.
 - Exposes the JSONL stream directly with `./run.sh --unsafe-live --pipe`.
   The CLI can also read JSON Lines from `--stdin` and route them to macOS
-  `say`, ElevenLabs or an installed Voca player with Skydive closed.
+  `say`, ElevenLabs, Voca or an installed drop-in with Skydive closed.
 - Emits a text-free `request_started` event when a new typed or spoken task is
   registered. All three built-in players interrupt active and queued playback by default.
   Use `--no-barge-in` or turn off **Barge-in** in the menu to let it finish.
@@ -61,6 +81,23 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 
 ## Validation
 
+- The cloud tests use fake credentials, HTTP responses, WebSocket events
+  and audio sinks. They exercise connection reuse, interruption, stale
+  callbacks, provider errors and disposable installs. Public catalog
+  checks found the default models for both routers. Live synthesis for
+  these optional players remains unverified.
+- Offscreen menu checks cover short and multiline selections. A two-line
+  ElevenLabs name fit in the original 354-point-wide panel. Longer names
+  increased the height of the voice row.
+- Synthetic tests check 381 input widths and stop-button clearance across
+  899 label widths for each observed orb layout. They simulate dragging at
+  60 and 120 Hz, a delayed lookup, a stationary click and the menu closing
+  when the window moves.
+- A public ElevenLabs MP3 downloaded and played with the test player
+  muted. Offline tests cover missing clips, credential isolation, size
+  limits, cancellation, switching samples and late playback completions.
+  A synthetic menu service verified that starting a reply cancels the
+  preview and that stopping a preview never mutes the current request.
 - Menu lifecycle tests cover restoring ElevenLabs before the first
   playback configuration, denied or delayed Keychain access, local voice
   migration and detecting a drop-in replacement. They also check that
@@ -122,8 +159,11 @@ standalone ElevenLabs check used simulated input.
   mid-sentence, the queued “Red umbrella” stayed silent, and only “Blue lantern”
   followed.
   The replacement finished playing 1.36 seconds after the event.
-- A longer live reply produced pre-`ready` `append` chunks, but those raw chunks
-  did not prefix the final displayed text. They are not sent to speech early.
+- Raw `append` chunks alone missed the start of a live reply. Replaying
+  one 120-word story with its preview and observed fragment timing
+  reconstructed all nine lines. Eight had a provisional sentence before
+  `ready`, with a median potential text lead of 25.2 ms. This measures
+  one replay. The live early-mode probe captured no reply lines.
 - A controlled voice steer created two distinct `spoken_summary` tasks before
   the shorter response drew. Another live spoken request emitted a text-free
   `request_started` event followed by response events.
@@ -156,6 +196,10 @@ standalone ElevenLabs check used simulated input.
   drawn with the same command can also appear in the JSON Lines stream.
 - In `--mode stream`, macOS `say` can split verified fragments into
   sentences after `ready`. A line without fragments still plays whole.
+- CLI-only `--mode early` can speak a draft before it changes. A later
+  cancellation cannot undo speech already heard. Live latency is unmeasured.
+- Cloud playback can incur charges. Realtime speech can change wording,
+  and routing services may forward text to another provider.
 - The ElevenLabs player sends completed lines to its API. The menu can
   reuse the key saved in Keychain. Terminal users supply `ELEVENLABS_API_KEY`.
 - Barge-in depends on Skydive registering a new task, which happens after

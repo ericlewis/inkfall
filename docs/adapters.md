@@ -32,6 +32,10 @@ echo '{"type":"assistant_response","id":"c1","text":"Select Sound in the sidebar
 
 ## Install a drop-in adapter
 
+For ready-made profiles, see the [OpenAI, OpenRouter and Hugging Face
+adapters](../adapters/cloud/README.md). Their guide covers the standalone
+player, installation in a temporary directory and provider-specific keys.
+
 Choose **Voice → Open Adapters Folder…** to create and open the folder.
 The CLI prints its path with `./run.sh --adapter-dir`. Put each adapter
 in its own directory with a JSON manifest and an executable named `speak`.
@@ -249,7 +253,8 @@ barge-in on could skip most of the recording.
 | --- | --- | --- |
 | `request_started` | Skydive registered a new `typed` or `spoken_summary` task. The event omits prompt text. | If barge-in is on, stop the current utterance and clear pending audio. |
 | `assistant_response` | One completed drawing command. A reply can span several commands. | Speak `text` once per `id`. |
-| `assistant_delta` | Optional fragment of the completed line. All fragments together form a prefix of the final text. | Ignore these for whole-line playback. If you use them, speak only the remaining suffix at completion. |
+| `assistant_delta` | By default, a verified fragment of the completed line. [Early mode](#experimental-early-sentences) marks drafts with `"phase":"provisional"`. | Ignore fragments for whole-line playback. Otherwise, speak only the remaining suffix at completion. |
+| `assistant_cancelled` | Early mode withdrew a provisional line. | Stop that ID, remove its queued speech and ignore late completions for it. |
 
 Treat IDs as opaque. Each run has a new random prefix. Task IDs and line IDs
 are separate. A line carries no reference to a task, so you can’t group an
@@ -257,9 +262,9 @@ entire answer reliably by its ID.
 
 ### What streams, and when
 
-Skydive can send fragments before a line is ready. In live tests those
-fragments sometimes differed from the words it drew. Inkfall buffers them
-until the completed command confirms a matching prefix.
+Skydive can send fragments before a line is ready. An append can start in
+the middle of a word. By default, Inkfall buffers fragments until the
+completed command confirms a matching prefix.
 
 - **Whole lines** are the default. The first can play while the next is
   still being drawn.
@@ -271,6 +276,38 @@ until the completed command confirms a matching prefix.
   back as it’s generated.
 - **Voca** splits a completed line into chunks and synthesizes each one on
   your Mac. The model stays loaded between lines.
+- **[Optional cloud players](../adapters/cloud/README.md#playback-and-tests)**
+  accept whole lines or verified sentence chunks. Each chunk can incur
+  a separate request. They ignore provisional deltas.
+
+### Experimental early sentences
+
+The CLI can send complete sentences before Skydive finalizes a line.
+Use `./run.sh --unsafe-live --mode early` for local macOS speech, or add
+`--pipe` for JSON Lines. To measure without playback or text output, run
+the [silent study](capture.md#measure-early-sentences) instead.
+
+This mode starts with the `text1` preview on a `begin` update. It joins
+subsequent text deltas by command ID. It waits for whitespace after ASCII
+sentence punctuation so a fragment ending in `3.` can still become `3.14`.
+The menu's **Stream chunks** setting and regular `--mode stream` keep their
+verified-line behavior.
+
+```jsonl
+{"type":"assistant_delta","phase":"provisional","id":"demo-c1","text":"The bell rang."}
+{"type":"assistant_response","id":"demo-c1","text":"The bell rang. A boat appeared."}
+```
+
+Queue each provisional sentence once. The final response contains the
+whole line, so speak only the suffix after the queued prefix. If Skydive
+cancels or changes a released sentence, Inkfall sends
+`{"type":"assistant_cancelled","id":"demo-c1"}`. Stop playback for that ID
+and discard its queue. A correction gets a fresh ID. A new request still
+uses `request_started`. Words already heard cannot be recalled.
+
+This mode is available to macOS `say` and explicit JSONL consumers only.
+For a two-process pipeline, select `--mode early` on both the capture and
+`--stdin` sides. Treat provisional text as sensitive.
 
 ### Interruption and backpressure
 

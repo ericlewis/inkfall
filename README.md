@@ -35,18 +35,19 @@ Inkfall takes no screenshots, uses no OCR and leaves Skydive.app untouched.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/menu-dark.png">
-  <img align="right" src="assets/menu-light.png" width="260" alt="Inkfall menu with Samantha selected, barge-in on, fallback and notifications off">
+  <img align="right" src="assets/menu-light.png" width="260" alt="Inkfall menu with Samantha selected, Barge-in and Show beside Skydive on">
 </picture>
 
-**Choose a voice.** Listen locally with macOS or [Voca](#voca), or
-stream audio from [ElevenLabs](#elevenlabs).
+**Choose a voice.** Listen locally with macOS or [Voca](#voca), preview
+[ElevenLabs](#elevenlabs) voices, or add [OpenAI, OpenRouter or Hugging Face](#cloud-adapters).
 
 **Interrupt with a follow-up.** Speak or type a new request to cut
 playback short. Turn off **Barge-in** when you want the queued lines
 to finish.
 
-**Follow Skydive.** Turn on **Auto-connect** to start listening when
-Skydive opens. Inkfall disconnects when Skydive quits.
+**Follow Skydive.** Keep a waveform button beside Skydive for quick
+access to voice controls. **Auto-connect** starts listening when Skydive
+opens and disconnects when it quits.
 
 **Bring your own player.** [Install a drop-in adapter](docs/adapters.md#install-a-drop-in-adapter)
 to put its voices and controls in the menu, or pipe the same JSON Lines
@@ -110,7 +111,25 @@ ElevenLabs or drop-in voice once so Inkfall can remember it next time.
 | **Barge-in** | On by default for supported players. A new request stops speech and clears queued lines. Changing this switch leaves the current playback alone. |
 | **Stop Speaking** | Silence the rest of this reply. Speech resumes with the next request, even if barge-in is off. |
 | **Auto-connect** | Off by default. Enable it to connect when one Skydive instance is running. Inkfall disconnects when that instance quits. |
+| **Show beside Skydive** | Off by default. Click the waveform beside Skydive to open Inkfall’s controls, even while a reply is playing. |
 | **Notifications** | Off by default. Enable macOS alerts for connection errors, playback failures and fallback activation. |
+
+With a single Skydive instance open, the waveform follows the input bar.
+When Skydive switches to the orb, the button sits at its upper right,
+clear of the task label and stop button. It moves to the left if space
+is tight. Dragging Skydive closes the floating controls as soon as the
+window moves. Click the waveform to reopen them without interrupting
+playback. Use **Stop Speaking** to silence a reply or **Stop Preview**
+to cancel a sample.
+
+Blue indicates the orb or a busy input bar. Orange indicates playback
+from a built-in player. Rebuild older Voca installations
+with `./adapters/voca/setup.sh` and then `./menu.sh` for playback feedback.
+Inkfall uses window geometry and, when already permitted, Accessibility
+to locate the controls without reading input text. If Inkfall can’t
+measure the field, it leaves room for the expanded input. That can leave
+a wider gap beside a short field. The waveform hides if it loses the panel
+or neither side has room. Showing it does not start capture.
 
 Skydive tells Inkfall when it registers a new request. For spoken requests
 there’s a delay while Skydive processes your speech. Inkfall never opens
@@ -145,12 +164,16 @@ voices and options it advertises. Only select players you trust.
 | [macOS `say`](adapters/say/SayStream.swift) | Whole lines by default. In `--mode stream`, verified fragments can play as sentences. | On your Mac | An installed voice. No API charges. |
 | [Tiny Voca and Micro Voca](#voca) | Sentence chunks from completed English lines | On your Mac | One-time model download. No API key. |
 | [ElevenLabs](#elevenlabs) | Audio as it arrives for each completed line | ElevenLabs synthesizes speech and your Mac plays it | API key. Pick a voice in the menu or supply its ID in the CLI. Charges may apply. |
+| [Cloud adapters](#cloud-adapters) | Whole lines or verified sentence chunks. PCM streams, MP3 and WAV buffer before playback. | OpenAI, OpenRouter or Hugging Face Inference Providers | Optional install and a provider key. Charges may apply. |
 | [Drop-in adapter](docs/adapters.md#install-a-drop-in-adapter) | JSON Lines with reply text and request events | Depends on the adapter | A trusted `speak` executable and `adapter.json` |
 
-All three built-in players support barge-in. Inkfall [waits for each line
+All three built-in players support barge-in. By default, Inkfall [waits for each line
 to be confirmed](docs/adapters.md#what-streams-and-when) before sending
 it to a voice. The [silent sentence study](docs/capture.md#measure-early-sentences)
 measures how much earlier a sentence might be available without speaking drafts.
+The CLI also offers [experimental early sentences](docs/adapters.md#experimental-early-sentences)
+with `--mode early` for macOS speech or JSON Lines. Skydive can revise a
+sentence after you hear it.
 
 ### Voca
 
@@ -172,13 +195,26 @@ opening Skydive or playing audio, [try a sample line](docs/adapters.md#try-a-lin
 
 1. Choose **Voice → ElevenLabs…**, enter your API key and click **Load Voices**.
    Inkfall automatically saves the key in macOS Keychain after the list loads.
-2. Search by name, language, accent or ID. Select a voice and click
-   **Use ElevenLabs**. The menu shows its name.
-3. To switch, choose **Voice → Change ElevenLabs Voice…** and click
+2. Search by name, language, accent or ID. Click **Play** beside a voice
+   to hear its recorded sample. Click again to stop, or play another sample
+   to compare. A dimmed button means the voice has no available recording
+   or a reply is playing.
+3. Click the voice name and then **Use ElevenLabs** to switch playback.
+   Previewing a voice leaves the current selection and reply queue alone.
+4. To switch later, choose **Voice → Change ElevenLabs Voice…** and click
    **Load Voices** again. Leave the key field blank to reuse the saved key.
 
+Long voice names wrap in the **Voice** control. Both menus expose the
+full selection to VoiceOver. The two pickers share a single
+preview. **Stop Preview** cancels even a pending download without muting
+replies. When a built-in player reports that speech has started, Inkfall
+stops the sample and disables previews until playback ends. Drop-ins
+don’t report audio activity, so their sound may overlap a preview.
+
 The [voice list](https://elevenlabs.io/docs/api-reference/voices/search)
-comes from your ElevenLabs account. Inkfall searches it locally. If your key
+comes from your ElevenLabs account. Inkfall searches it locally. Previews
+download an existing clip without sending reply text or requesting new
+speech synthesis. You can preview with Skydive disconnected. If your key
 can synthesize speech but can’t list voices, choose **Enter ID manually**.
 That path saves the key when you click **Use ElevenLabs**.
 
@@ -197,6 +233,26 @@ switches the selected ElevenLabs voice to macOS. The CLI uses
 The adapter streams audio from `eleven_flash_v2_5`. In an
 [end-to-end test](RELEASE_NOTES.md#validation), a spoken follow-up in Skydive
 interrupted a story mid-sentence and ElevenLabs read the new reply aloud.
+
+### Cloud adapters
+
+The optional [cloud players](adapters/cloud/README.md) use the same
+drop-in interface as a custom voice. OpenAI uses Realtime by default.
+Its generated speech can change the wording. OpenRouter and Hugging Face
+route text to a hosted model. Only the selected player receives replies.
+
+Try a request offline from the checkout. This builds a standalone player
+and checks the request without installing a voice, reading keys or sending text.
+
+```sh
+./adapters/cloud/setup.sh
+echo '{"type":"assistant_response","id":"demo","text":"Select Sound."}' |
+  .build/InkfallCloud openai --dry-run
+```
+
+For the menu and CLI, see [installing a profile](adapters/cloud/README.md#try-drop-ins-in-the-repo-only)
+and [saving its key](adapters/cloud/README.md#credentials-for-actual-playback).
+Reopen the menu to find installed profiles under **Voice → Drop-in Adapters**.
 
 ## Command line
 
@@ -272,8 +328,9 @@ to attach. Once attached, it checks the event format before forwarding text.
 ## Privacy and safety
 
 Inkfall keeps no reply history. The menu saves voice preferences locally
-and keeps the ElevenLabs key in Keychain. If you leave ElevenLabs selected
-with **Auto-connect** on, future replies can go to ElevenLabs automatically.
+and keeps the ElevenLabs key in Keychain. With **Auto-connect** on,
+relaunching with a cloud voice selected can send replies to that provider
+automatically. Stopping playback cannot retract text already sent.
 Discovery reads manifests without starting players. A selected drop-in
 runs under your account and can store or transmit replies.
 
@@ -282,7 +339,7 @@ you gave Skydive.
 
 Skydive’s `text1` command can also draw an annotation beside an arrow.
 If it does, that text follows the same path as a reply. This includes
-any lines sent to ElevenLabs or saved with `--pipe`.
+any lines sent to a cloud player or saved with `--pipe`.
 
 See the [security policy](SECURITY.md) for details and private reporting.
 
@@ -312,6 +369,8 @@ See the [security policy](SECURITY.md) for details and private reporting.
 The next checks build on the [live results and simulations](RELEASE_NOTES.md#validation).
 
 - [ ] Verify automatic discovery and reply capture on a second Skydive build.
+- [ ] Measure early-sentence accuracy and time to first audio across varied replies.
+- [ ] Verify live playback and interruption for each optional cloud adapter.
 - [x] Verify barge-in with a spoken Skydive request and live ElevenLabs audio.
 
 ## Development and contributing

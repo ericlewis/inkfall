@@ -25,17 +25,25 @@ copies of the Skydive binaries.
   lines Inkfall emits. The outgoing request marker omits the prompt. A
   reply can still repeat private information or include a drawn annotation.
   Treat the output of `--pipe` and any saved JSONL as sensitive.
+  In [early mode](docs/adapters.md#experimental-early-sentences) this can
+  include drafts that Skydive later changes or never displays.
 - **Local speech.** macOS voices and Voca synthesize speech on your Mac.
   [Voca setup](adapters/voca/README.md#get-started) downloads models and
   dependencies from Hugging Face, GitHub and the npm registry. It checks
   the downloads against [pinned hashes](adapters/voca/SHA256SUMS) before
   building. Voca playback works offline.
-- **Cloud speech and custom adapters.** Selecting ElevenLabs sends
-  completed lines to its API. Stopping playback cannot recall text that
+- **Cloud speech.** ElevenLabs receives completed lines. The optional
+  [cloud adapters](adapters/cloud/README.md) send lines or verified sentence
+  chunks to OpenAI, OpenRouter or Hugging Face. Routers forward text to
+  the selected provider. Stopping playback cannot recall text that
   has already been sent. The menu remembers the last applied selection.
   With **Auto-connect** on, Inkfall can resume sending replies to that
   player automatically after a restart. Switch to a local voice or disable
   **Auto-connect** before quitting to prevent this.
+- **Voice previews.** Pressing Play requests the selected sample over
+  HTTPS from ElevenLabs or its public Google Storage bucket. The sample
+  request carries no API key, cookies, search terms or reply text.
+  Inkfall rejects redirects and holds the clip in memory for playback.
 - **Drop-in adapters.** Discovery reads the manifest without running the
   executable. Once selected, a third-party adapter runs as your user and
   receives reply text. Only install trusted programs. The reduced process
@@ -57,5 +65,9 @@ copies of the Skydive binaries.
   credential at ElevenLabs. The standalone CLI reads the key from
   `ELEVENLABS_API_KEY`. Keep it out of command arguments, example files
   and reports. If a key leaks, revoke it with the provider.
+- **Cloud adapter keys.** Each provider has a separate [Keychain entry](adapters/cloud/README.md#credentials-for-actual-playback)
+  shared by its installed profiles. Only the adapter’s explicit `--save-key`
+  command stores one. Use `--forget-key` to delete that provider’s local
+  key. The ElevenLabs **Forget Key** control does not affect those entries.
 
 For a routine playback or setup problem, see [Contributing](CONTRIBUTING.md).

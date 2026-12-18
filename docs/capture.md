@@ -18,7 +18,7 @@ example.
 }
 ```
 
-[The event processor](../capture/Events.swift) waits for `ready` and sends
+[The event processor](../capture/Events.swift) normally waits for `ready` and sends
 `command.text` to the [adapter](adapters.md). If Skydive draws an annotation
 with the same command, Inkfall can’t distinguish it from a line of the
 answer. It has no view of the underlying screen.
@@ -99,6 +99,11 @@ Once the player is ready to configure, the app starts a private [Swift service](
 for the selected PID. The app sends settings over stdin and receives status
 over stdout. No socket, login item, or system service is installed.
 
+Built-in players report when playback starts and stops. The menu uses
+those signals to stop voice previews and change the waveform color.
+The service discards drop-in stdout, so a drop-in cannot report playback
+over that channel. The waveform can follow Skydive with capture disconnected.
+
 Changing voices replaces only the speech process. Changing barge-in controls
 whether new requests reach the player. **Stop Speaking** stops the player
 and skips lines until the next request. Closing the control pipe tells the
@@ -111,10 +116,11 @@ failed capture or bypass any attachment checks.
 
 ## Measure early sentences
 
-This opt-in experiment compares two ways of reading a draft. **Raw** starts
-at the first byte. **After colon** starts immediately after the first
-`:`, preserving any spaces. A colon could be part of the answer itself.
-The experiment tests that assumption and never sends drafts to a player.
+This opt-in experiment compares three ways of reading a draft without
+starting a player. **Raw** uses only the appended fragments. **After colon**
+uses the portion after the first `:`. **Reconstructed** starts at
+`begin.preview.text` and adds each subsequent `delta.append` for the text
+field. It uses the same sentence detector as [early playback](adapters.md#experimental-early-sentences).
 
 Disconnect the menu app first. The same LLDB pause warning applies.
 Run from the repository root. The command writes **only measurement
@@ -135,13 +141,16 @@ jq 'select(.type == "sentence_study_summary")' sentence-study.jsonl
 ```
 
 Each `sentence_study_command` row has run-local numbers, the outcome, and
-separate `raw` and `after_colon` measurements. The study keeps bounded
+separate `raw`, `after_colon` and `reconstructed` measurements. The study keeps bounded
 draft prefixes in memory. Output omits prompts, text, headers, wire IDs and
 content hashes.
 
 | Field | How to read it |
 | --- | --- |
 | `early_matches` | A complete candidate sentence was an exact UTF-8 prefix of the finished line. |
+| `reconstructed.draft_matches` | The entire draft, including any unfinished sentence, matched the start of the final line. |
+| `reconstructed.released_matches` | All detected sentences together matched the start of the final line. Absent when there was no sentence to compare. |
+| `reconstructed.sentences` | Number of sentence boundaries. The summary counts the first candidate once per command. |
 | `lead_ms` | Time from observing the candidate boundary to observing `ready`. Timestamps come from the debugger thread after resume. Updates in one stop share a timestamp and provide no measured lead. |
 | `early_corrections`, `early_other_tool` | A candidate differed from the finished line or came from a non-reply command. Both would risk speaking the wrong words. |
 | `cancelled`, `superseded`, `restarted`, `unfinished` | A candidate existed but could not be confirmed against a final line. |
@@ -151,7 +160,7 @@ The detector requires following whitespace after ASCII sentence punctuation
 and checks common abbreviations. It can still misidentify sentence boundaries.
 Mean and maximum lead cover early matches only. The study measures text
 availability. Measuring time to first playable audio requires a separate
-renderer test. Normal playback still waits for `ready`.
+renderer test. The menu and default CLI playback still wait for `ready`.
 
 ## Troubleshooting
 
@@ -190,6 +199,7 @@ Run from the repository root with full Xcode selected. Start with the
 ./menu.sh --build
 /usr/bin/codesign --verify --deep --strict .build/Inkfall.app
 make test
+./adapters/cloud/test.sh
 ```
 
 Run the debugger fixtures separately. The first starts a small test
