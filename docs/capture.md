@@ -139,8 +139,12 @@ failed capture or bypass any attachment checks.
 
 ### How the waveform follows Skydive
 
-**Show beside Skydive** works independently of reply capture. Skydive’s
-compact and expanded fields share a transparent window of the same size.
+**Show beside Skydive** works independently of reply capture. Clicking
+the cloud opens **Talk or type** in a taller window. The extra space
+goes below the field. Its center stays 58 points from the top in both
+the 116- and 150-point layouts. The taller layout also needs clearance
+for a 14-point blue outline.
+
 To find the visible edge, [Inkfall](../menu/SkydiveBar.swift) asks macOS
 which window would receive a click at points along the field’s midline.
 It excludes its own button, sends no clicks and reads no input text.
@@ -152,10 +156,11 @@ width for up to 250 ms. If the edge remains unknown, Inkfall uses an
 available Accessibility measurement or reserves the expanded width.
 That can leave extra space beside a compact field.
 
-Inkfall hides the waveform and its floating controls in both orb layouts,
-even if Accessibility still reports a previous input field. The button
-returns when the input bar reappears. Turning the waveform on does not
-attach LLDB or start speech.
+Inkfall hides the waveform and its floating controls when only the orb
+is visible. If macOS briefly reports both windows, the input has to pass
+the hit test before the waveform can reappear. A stale Accessibility row
+alone cannot bring it back. Turning the waveform on does not attach LLDB
+or start speech.
 
 ## Measure early sentences
 

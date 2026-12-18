@@ -117,9 +117,10 @@ ElevenLabs or drop-in voice once so Inkfall can remember it next time.
 
 With a single Skydive instance open, the waveform follows the edge of
 the input field as it expands and shrinks. It keeps the same gap while
-you drag Skydive and moves to the left if space is tight. The button
-hides while Skydive shows the orb. Tap the orb to bring back the input
-bar and waveform, or open Inkfall from the menu bar.
+you drag Skydive and moves to the left if space is tight. When only
+the cloud is visible, the button hides. Click the cloud to open
+**Talk or type**. The waveform appears just outside the blue outline,
+even while the small cloud remains below the field.
 
 Dragging Skydive closes the floating controls as soon as the window
 moves. Click the waveform to reopen them without interrupting

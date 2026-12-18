@@ -13,6 +13,17 @@ enum SkydiveBarTests {
         precondition(fallback.bounds == expanded)
         let listening = CGRect(x: 502, y: 6, width: 509, height: 157)
         let thinking = CGRect(x: 502, y: 6, width: 509, height: 191)
+        let voiceInput = CGRect(x: 502, y: 6, width: 509, height: 150)
+        // The same window grew downwards when the user opened Talk or type.
+        // Keep the button on the text row, outside the 14-point blue outline.
+        for moving in [false, true] {
+            let anchor = SkydiveBar.resolve(in: [voiceInput, setup], level: 104, moving: moving) { nil }
+            precondition(anchor?.bounds == expanded, "lost the 150-point Talk or type field")
+            let frame = anchor?.buttonFrame(primaryHeight: 982, visible: [visible])
+            precondition(frame == CGRect(x: 991.5, y: 900, width: 36, height: 36))
+        }
+        precondition(SkydiveBar.matchesWindow(voiceInput.offsetBy(dx: 0.5, dy: -0.5), in: [voiceInput, setup]))
+        precondition(SkydiveBar.knownPanel(in: [voiceInput, panel], level: 104) == nil)
         precondition(!SkydiveBar.matchesWindow(setup, in: [setup, listening]))
         precondition(!SkydiveBar.matchesWindow(canvas, in: [canvas, panel]))
         for orb in [listening, thinking] {
@@ -27,7 +38,10 @@ enum SkydiveBarTests {
                 }
             }
         }
-        for rate in [60, 120] { checkDrag(panel: panel, screen: visible, fps: rate) }
+        for rate in [60, 120] {
+            checkDrag(panel: panel, screen: visible, fps: rate)
+            checkDrag(panel: voiceInput, screen: visible, fps: rate)
+        }
         precondition(SkydiveBar.knownPanel(in: [listening, thinking], level: 104) == nil)
         precondition(SkydiveBar.knownPanel(in: [listening.insetBy(dx: 0, dy: 1)], level: 104) == nil)
         precondition(SkydiveBar.knownPanel(in: [], level: 104) == nil)
@@ -36,6 +50,11 @@ enum SkydiveBarTests {
         let small = mic.insetBy(dx: 8, dy: 8)
         let idle = SkydiveBar.inputRow(row, buttons: [small, mic], level: 104)!
         let busy = SkydiveBar.inputRow(row, buttons: [mic.offsetBy(dx: -30, dy: 0), mic], level: 104)!
+        let voiceIdle = SkydiveBar.resolve(in: [voiceInput, setup], level: 104) { idle }
+        precondition(voiceIdle?.buttonFrame(primaryHeight: 982, visible: [visible]) ==
+                     CGRect(x: 896.5, y: 900, width: 36, height: 36))
+        let stale = SkydiveBar(bounds: row.offsetBy(dx: 0, dy: 37), level: 104, loading: true)
+        precondition(SkydiveBar.resolve(in: [voiceInput], level: 104) { stale }?.bounds == expanded)
         precondition(!idle.loading && busy.loading)
         let samples = [busy, nil, busy].map { value in
             SkydiveBar.resolve(in: [panel], level: 104) { value }
@@ -67,7 +86,9 @@ enum SkydiveBarTests {
         let compact = SkydiveBar.resolve(in: [panel], level: 104) { idle }!
         precondition(compact.position == fallback.position)
         checkInput(panel: panel, visible: visible, fallback: fallback)
-        checkFieldTracking(panel: panel, screen: visible)
+        checkFieldTracking(panel: panel, screen: visible, outline: 0)
+        checkFieldTracking(panel: voiceInput, screen: visible, outline: 14)
+        checkCloudTransition(panel: panel, voiceInput: voiceInput, orb: listening, screen: visible)
         // The secondary display is left of the primary and 100 points higher.
         let other = visible.offsetBy(dx: -1512, dy: 100)
         let moved = SkydiveBar(bounds: row.offsetBy(dx: -1512, dy: -100), level: 104, loading: false)
@@ -116,7 +137,35 @@ enum SkydiveBarTests {
         precondition(flipped.buttonFrame(primaryHeight: 982, visible: [visible])!.maxX == flipped.bounds.minX - 6)
     }
 
-    private static func checkFieldTracking(panel: CGRect, screen: CGRect) {
+    private static func checkCloudTransition(panel: CGRect, voiceInput: CGRect, orb: CGRect, screen: CGRect) {
+        var tracker = SkydiveBar.Tracker()
+        var time = 0.0
+        func show(_ windows: [CGRect], hit: Bool = true) -> CGRect? {
+            time += 0.3
+            let sample = SkydiveBar.resolve(in: windows, level: 104, moving: true, windowNumber: 91) {
+                fatalError("transition must not need AX")
+            }
+            let bar = sample.map { raw in
+                tracker.fit(raw, at: time, moving: true, primaryHeight: 982, visible: [screen]) { point in
+                    precondition(point.y == 982 - panel.minY - 58)
+                    return hit && abs(point.x - panel.midX) <= 120 ? 91 : 0
+                }
+            }
+            _ = tracker.shouldHide(bar, at: time)
+            return bar?.buttonFrame(primaryHeight: 982, visible: [screen])
+        }
+        let standard = show([panel])!
+        let voice = standard.offsetBy(dx: 14, dy: 0)
+        precondition(show([orb]) == nil)
+        precondition(show([voiceInput]) == voice)
+        precondition(show([voiceInput, orb], hit: false) == nil)
+        precondition(show([orb, voiceInput]) == voice)
+        precondition(show([panel]) == standard)
+        precondition(show([orb, panel], hit: false) == nil)
+        precondition(show([panel, orb]) == standard)
+    }
+
+    private static func checkFieldTracking(panel: CGRect, screen: CGRect, outline: CGFloat) {
         // Same outer panel for the entire animation. Only the interactive
         // part of the window changes. AX may be absent throughout.
         let id = 91
@@ -125,13 +174,11 @@ enum SkydiveBarTests {
         func sample(_ host: CGRect, width: CGFloat?, moving: Bool = false,
                     number: Int = 91, on display: CGRect? = nil) -> CGRect {
             let visible = [display ?? screen]
-            let raw = SkydiveBar.knownPanel(in: [host], level: 104)!
-            let input = SkydiveBar(bounds: raw.bounds, level: 104, loading: false,
-                                   windowOrigin: host.origin, windowNumber: number)
+            let input = SkydiveBar.resolve(in: [host], level: 104, moving: moving, windowNumber: number) { nil }!
             var calls = 0
             let bar = tracker.fit(input, at: now, moving: moving, primaryHeight: 982, visible: visible) { p in
                 calls += 1
-                precondition(p.y == 982 - host.midY)
+                precondition(p.y == 982 - host.minY - 58)
                 guard let width else { return 0 }
                 return abs(p.x - host.midX) <= width / 2 ? id : 0
             }
@@ -142,19 +189,19 @@ enum SkydiveBarTests {
         }
 
         let compact = sample(panel, width: 240)
-        precondition(compact.minX == panel.midX + 126)
+        precondition(compact.minX == panel.midX + 126 + outline)
         precondition(tracker.poll(at: now, mouseDown: true) == .moving)
         precondition(sample(panel, width: 240, moving: true) == compact)
         precondition(sample(panel, width: nil) == compact)
         var last = compact
         for width in stride(from: CGFloat(240), through: 430, by: 0.5) {
             let frame = sample(panel, width: width)
-            let gap = frame.minX - (panel.midX + width / 2)
+            let gap = frame.minX - (panel.midX + width / 2 + outline)
             precondition((5...8).contains(gap))
             precondition(frame.minX >= last.minX && frame.midY == compact.midY)
             last = frame
         }
-        precondition(last.minX == panel.midX + 221)
+        precondition(last.minX == panel.midX + 221 + outline)
         for width in stride(from: CGFloat(430), through: 240, by: -0.5) {
             let frame = sample(panel, width: width)
             precondition(frame.minX <= last.minX && frame.midY == compact.midY)
@@ -171,23 +218,23 @@ enum SkydiveBarTests {
         }
         precondition(sample(panel, width: 240) == compact)
         let left = sample(panel, width: 240, on: CGRect(x: 100, y: 0, width: 800, height: 948))
-        precondition(left.maxX == panel.midX - 126)
+        precondition(left.maxX == panel.midX - 126 - outline)
         // A different window cannot inherit the old offset. An ambiguous
         // hit (including a window opaque across the entire host) fails wide.
-        precondition(sample(panel, width: 240, number: 99).minX == panel.midX + 221)
-        precondition(sample(panel, width: 509).minX == panel.midX + 221)
+        precondition(sample(panel, width: 240, number: 99).minX == panel.midX + 221 + outline)
+        precondition(sample(panel, width: 509).minX == panel.midX + 221 + outline)
         precondition(sample(panel, width: 240) == compact)
         precondition(sample(panel, width: nil) == compact)
         now += 0.20
         precondition(sample(panel, width: nil) == compact)
         now += 0.05
-        precondition(sample(panel, width: nil).minX == panel.midX + 221)
+        precondition(sample(panel, width: nil).minX == panel.midX + 221 + outline)
         precondition(sample(panel, width: 240) == compact)
         // The host can extend off the left edge even when the field is
         // fully on screen. Its transparent margins must not set the gap.
         let offset = panel.offsetBy(dx: -617, dy: 0)
         precondition(sample(offset, width: nil, moving: true) == compact.offsetBy(dx: -617, dy: 0))
-        precondition(sample(offset, width: 240).minX == 265.5)
+        precondition(sample(offset, width: 240).minX == 265.5 + outline)
     }
 
     private static func checkDrag(panel: CGRect, screen: CGRect, fps: Int) {

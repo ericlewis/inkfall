@@ -18,8 +18,8 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
   selection to VoiceOver in both the menu bar and the Skydive controls.
 - Opens the controls on every waveform click. **Stop Speaking** and
   **Stop Preview** stay inside the controls. The waveform follows the
-  input bar, hides while Skydive shows the orb and returns with the field.
-  It tracks the
+  input bar, hides in the cloud-only view and returns beside **Talk or
+  type** when the cloud moves below the field. It tracks the
   [field’s clickable edge](docs/capture.md#how-the-waveform-follows-skydive)
   without requiring Accessibility and keeps its offset during a drag.
   A brief missed measurement no longer pushes the button sideways. Dragging
@@ -115,7 +115,11 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 - In a live check of the stationary 240-point field, the gap between
   the field and waveform fell from 100.5 to 5.5 points. It held steady
   for 55 seconds. This check did not measure drag latency.
-- Synthetic tests cover expansion and collapse across 381 input widths,
+- A live geometry check found that **Talk or type** keeps the field in
+  place while the window grows from 116 to 150 points. The revised tracker
+  calculated the same position in 87 samples, including 50 with the
+  Accessibility lookup skipped.
+- Synthetic tests cover 381 input widths in both layouts,
   missed measurements, a 120-frame drag and hiding the waveform on both
   orb layouts, including during transitions. They also simulate
   dragging at 60 and 120 Hz, a delayed lookup, a stationary click and

@@ -10,10 +10,15 @@ struct SkydiveBar {
     // Track the host so expanding the field doesn't count as a drag.
     private(set) var windowOrigin: CGPoint?
     private(set) var windowNumber: Int?
+    private(set) var outline: CGFloat = 0
+    private(set) var needsFieldHit = false
     var position: CGPoint { windowOrigin ?? CGPoint(x: bounds.midX, y: bounds.midY) }
 
-    // The idle (240 pt) and typing (430 pt) rows share a 509 × 116 pt
-    // transparent window. Its size alone cannot distinguish them.
+    // Talk or type adds a cloud below the input and a blue outline. The
+    // input midline stays 58 points from the top in both window sizes.
+    private static let panelWidth: CGFloat = 509
+    private static let inputMidY: CGFloat = 58
+    private static let voiceHeight: CGFloat = 150
     private static let compactWidth: CGFloat = 240
     private static let expandedWidth: CGFloat = 430
 
@@ -39,12 +44,12 @@ struct SkydiveBar {
                   (window[kCGWindowAlpha] as? Double ?? 0) > 0,
                   let dict = window[kCGWindowBounds] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: dict) else { return nil }
-            if frame.size == inputSize {
+            if isInputPanel(frame) {
                 inputWindow = window[kCGWindowNumber] as? Int
             }
             return frame
         }
-        var result = resolve(in: panels, level: layer, moving: moving) {
+        return resolve(in: panels, level: layer, moving: moving, windowNumber: inputWindow) {
             guard AXIsProcessTrusted() else { return nil }
             let app = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(app, 0.08)
@@ -63,14 +68,12 @@ struct SkydiveBar {
             }
             return nil
         }
-        if result?.windowOrigin != nil { result?.windowNumber = inputWindow }
-        return result
     }
 
     // WindowServer rounds positions to points while AX can return half-points.
     static func matchesWindow(_ frame: CGRect, in panels: [CGRect]) -> Bool {
-        guard frame.height <= 140 else { return false }
         return panels.filter {
+            ($0.height <= 140 || isInputPanel($0)) &&
             abs($0.minX - frame.minX) <= 1 && abs($0.minY - frame.minY) <= 1 &&
             abs($0.width - frame.width) <= 1 && abs($0.height - frame.height) <= 1
         }.count == 1
@@ -79,20 +82,33 @@ struct SkydiveBar {
     // Listening and thinking have no input field. Ignore any stale AX row
     // while Skydive switches between the orb and the field.
     private static func isStatusPanel(_ panel: CGRect) -> Bool {
-        panel.width == 509 && (panel.height == 157 || panel.height == 191)
+        panel.width == panelWidth && (panel.height == 157 || panel.height == 191)
     }
 
-    private static let inputSize = CGSize(width: 509, height: 116)
+    private static func isInputPanel(_ panel: CGRect) -> Bool {
+        panel.width == panelWidth && (panel.height == 116 || panel.height == voiceHeight)
+    }
 
     static func resolve(in panels: [CGRect], level: Int, moving: Bool = false,
-                        accessible: () -> SkydiveBar?) -> SkydiveBar? {
-        guard !panels.contains(where: isStatusPanel) else { return nil }
-        let known = knownPanel(in: panels, level: level)
+                        windowNumber: Int? = nil, accessible: () -> SkydiveBar?) -> SkydiveBar? {
+        var known = knownPanel(in: panels, level: level)
+        known?.windowNumber = windowNumber
+        if panels.contains(where: isStatusPanel) {
+            // During overlap, only the actual clickable field can qualify.
+            guard windowNumber != nil else { return nil }
+            known?.needsFieldHit = true
+            return known
+        }
         // While dragging, the window position is fresher than the AX hierarchy.
         if moving, let known { return known }
-        guard panels.contains(where: { $0.height <= 140 }) else { return nil }
+        guard known != nil || panels.contains(where: { $0.height <= 140 }) else { return nil }
         guard var measured = accessible() else { return known }
-        measured.windowOrigin = known?.windowOrigin
+        if let known {
+            guard abs(measured.bounds.midY - known.bounds.midY) <= 3 else { return known }
+            measured.windowOrigin = known.windowOrigin
+            measured.windowNumber = known.windowNumber
+            measured.outline = known.outline
+        }
         return measured
     }
 
@@ -124,13 +140,13 @@ struct SkydiveBar {
             let prior = previous.flatMap { $0.windowNumber == number ? $0 : nil }
             // Use the same coordinate source on survey and movement frames.
             // AX and WindowServer can differ by half a point at rest.
-            let center = CGPoint(x: origin.x + inputSize.width / 2, y: primaryHeight - bar.bounds.midY)
+            let center = CGPoint(x: origin.x + panelWidth / 2, y: primaryHeight - bar.bounds.midY)
             guard let screen = visible.first(where: { $0.contains(center) }) else { return bar }
             var result = bar
             if moving, let prior { result.loading = prior.loading }
             let translated = prior.map { $0.position != bar.position } ?? false
             let direction: CGFloat = center.x <= screen.midX ? 1 : -1
-            if translated, let prior {
+            if translated, !bar.needsFieldHit, let prior {
                 missingEdgeSince = nil
                 result.bounds = prior.bounds.offsetBy(dx: origin.x - prior.position.x, dy: origin.y - prior.position.y)
                 return result
@@ -139,6 +155,7 @@ struct SkydiveBar {
                 windowAt(CGPoint(x: center.x + direction * radius, y: center.y)) == number
             }
             if let width {
+                result.needsFieldHit = false
                 result.bounds.size.width = width
                 missingEdgeSince = nil
             } else if let prior {
@@ -198,21 +215,23 @@ struct SkydiveBar {
     }
 
     static func knownPanel(in panels: [CGRect], level: Int) -> SkydiveBar? {
-        let matches = panels.filter { $0.size == inputSize }
+        let matches = panels.filter(isInputPanel)
         guard matches.count == 1, let frame = matches.first else { return nil }
         // During motion, AX timeouts or missing permissions, reserve enough
         // room for the entire expanded field, including its trailing controls.
-        let bar = CGRect(x: frame.midX - expandedWidth / 2, y: frame.midY - 18,
+        let bar = CGRect(x: frame.midX - expandedWidth / 2, y: frame.minY + inputMidY - 18,
                          width: expandedWidth, height: 36)
-        return SkydiveBar(bounds: bar, level: level, loading: false, windowOrigin: frame.origin)
+        return SkydiveBar(bounds: bar, level: level, loading: false, windowOrigin: frame.origin,
+                          outline: frame.height == voiceHeight ? 14 : 0)
     }
 
     func buttonFrame(primaryHeight: CGFloat, visible: [CGRect]) -> CGRect? {
+        guard !needsFieldHit else { return nil }
         let y = primaryHeight - bounds.midY
         guard let screen = visible.first(where: { $0.contains(CGPoint(x: bounds.midX, y: y)) })
         else { return nil }
         let diameter = min(36, bounds.height)
-        let gap: CGFloat = 6
+        let gap = outline + 6
         let bottom = y - diameter / 2
         for x in [bounds.maxX + gap, bounds.minX - diameter - gap] {
             let candidate = CGRect(x: x, y: bottom, width: diameter, height: diameter)
