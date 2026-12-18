@@ -22,8 +22,11 @@ For a new issue, include the following.
 
 ## Build and test
 
-Development builds require an Apple silicon Mac running **macOS 27 or
-later** and Swift 6.4. SwiftPM uses the selected developer tools.
+The app and CLI on `main` target **macOS 26.0 on Apple silicon**. Build
+with Swift 6.4 and a compatible toolchain. For example,
+[Xcode 27.3](https://developer.apple.com/xcode/system-requirements/)
+requires a build Mac running macOS 26.6 or later. The published v0.2.0
+ZIP and its source tag still target macOS 27.
 
 | Task | [Command Line Tools 27](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) | [Xcode 27](https://developer.apple.com/xcode/system-requirements) |
 | --- | --- | --- |

@@ -153,9 +153,13 @@ for LLDB in `/Applications/Xcode.app/Contents/SharedFrameworks` first and
 `/Library/Developer/CommandLineTools/Library/PrivateFrameworks` second.
 The v0.1.1 ZIP checks the same locations in reverse order.
 
-For source builds, [Package.swift](../Package.swift) puts the selected
-toolchain first. A build made with a custom Xcode location uses that
-location for its Xcode path.
+Source builds from `main` target macOS 26.0 on Apple silicon.
+[Package.swift](../Package.swift) puts the selected toolchain first.
+A build made with a custom Xcode location uses that location for its
+Xcode path. Xcode can build an Intel slice of a package dependency even
+when building an Apple silicon app. Only the ARM64 slice imports
+[`LLDBPublic`](../Sources/InkfallCaptureLLDB/module.modulemap) and links
+LLDB. Inkfall packages only that slice. Intel Macs remain unsupported.
 
 Check `xcode-select -p`, `xcrun --find dyld_info` and `xcrun lldb --version`
 if capture fails to start. The original v0.1.0 release predates the second

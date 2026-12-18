@@ -1,5 +1,15 @@
 # Inkfall release notes
 
+## Unreleased
+
+- [Source builds from `main`](README.md#build-from-source) now target
+  macOS 26.0 on Apple silicon. The published v0.2.0 ZIP still requires
+  macOS 27. Testing on a Mac running macOS 26 is still pending.
+- The ElevenLabs picker uses rounded form fields on macOS 26 and keeps
+  the capsule search field on macOS 27.
+- App packaging keeps the ARM64 slice of each helper. CI checks the
+  architecture and minimum macOS version of the app and five core helpers.
+
 ## [v0.2.0](https://github.com/ericlewis/inkfall/releases/tag/v0.2.0) · December 18, 2026
 
 **Inkfall is now signed with Developer ID and notarized by Apple.**

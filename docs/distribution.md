@@ -9,8 +9,9 @@ Developer ID archives. Both builds use the same SwiftPM menu module and
 
 Apple [requires an app project for a Swift package](https://developer.apple.com/documentation/xcode/building-swift-packages-or-swift-playground-app-projects-with-xcode-cloud).
 Select the shared **Inkfall** scheme in the native project. The bundle ID
-is `com.ericlewis.inkfall`. The app uses automatic signing and targets
-Apple silicon Macs running macOS 27 or later.
+is `com.ericlewis.inkfall`. The app uses automatic signing. On `main`, the
+Swift package, native project and [app metadata](../menu/Info.plist)
+target macOS 26.0 on Apple silicon. The v0.2.0 release targets macOS 27.
 
 In Xcode’s Report navigator, choose **Cloud → Inkfall → Default → main**.
 The workflow builds the **Inkfall** scheme for macOS after pushes to
@@ -22,8 +23,10 @@ The [post-clone script](../Xcode/ci_scripts/ci_post_clone.sh) checks Swift
 formatting, builds release products, runs the Xcode and SwiftPM tests,
 verifies local app signatures and icons, inspects an unsigned archive, and
 tests speech using dry runs and simulated providers. In all three app
-bundles, it checks that only `InkfallCapture` links LLDB and that the Voca
-files match the local installation, if present. A failure stops the build.
+bundles, it checks the app and five core executables for a single `arm64`
+slice and a minimum macOS version matching `LSMinimumSystemVersion`.
+Only `InkfallCapture` may link LLDB. The script also checks the Voca files
+against the local installation, if present. A failure stops the build.
 Look for **Run ci_post_clone.sh script** in the action log.
 
 To reproduce the checks, select full Xcode and use a fresh clone outside
@@ -48,7 +51,9 @@ the models installed if you want to include them.
 Keep **User Script Sandboxing** enabled. The **Embed Inkfall helpers**
 phase declares the script and five executables as inputs. During Archive,
 `INKFALL_PRODUCTS` points to the actual SwiftPM products because the usual
-build directory contains symlinks. When adding a helper, model or license,
+build directory contains symlinks. Xcode can produce universal SwiftPM
+helpers even for an Apple silicon app. The packaging script copies the
+`arm64` slice before signing each helper. When adding a helper, model or license,
 update [the output list](../Xcode/HelperOutputs.xcfilelist) alongside
 [the packaging script](../Xcode/embed-helpers.sh). If you remove Voca from
 a checkout, use **Product → Clean Build Folder** before rebuilding to keep
