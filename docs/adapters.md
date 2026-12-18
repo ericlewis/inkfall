@@ -54,6 +54,11 @@ remembers the selected adapter and its options across launches. If you
 enable **Auto-connect**, an unchanged player can start automatically
 when Inkfall reconnects to Skydive.
 
+The CLI and menu use the adapter’s ID for lookup. For example, the built-in
+voice labeled **macOS** has the ID `say`. Use `--tts say` on the command line.
+When you omit `--model` or `--voice`, a catalog-backed player receives the
+first entry in that list. If it declares no voices, Inkfall omits `--voice`.
+
 To uninstall an adapter, move its folder out and reopen the menu. A change
 to the install location, manifest or `speak` file metadata invalidates the
 saved selection. Check the updated player and reselect it under **Voice**.
@@ -149,7 +154,9 @@ engine. Inspect a built-in player directly with `.build/SaySpeaker --describe`,
 `.build/ElevenLabsSpeaker --describe` or, after setup, `.build/voca/speak --describe`.
 Inkfall never calls a drop-in to ask for metadata.
 To test outside your usual folder, set `INKFALL_ADAPTER_DIR` to an absolute
-path before launching the CLI or app.
+path before launching the CLI or app. Inkfall rechecks each adapter in
+the same folder where it discovered it, including when the caller supplies
+a custom catalog. A changed revision or missing helper fails the check.
 
 ## Write a caption adapter
 

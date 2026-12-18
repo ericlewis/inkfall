@@ -60,9 +60,10 @@ into a caption window or a file.
 
 Inkfall v0.2.0 requires **macOS 27 or later on Apple silicon** and access to
 [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac).
-The downloaded app can capture replies with Apple’s [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
-alone. If you have neither the tools nor Xcode, run `xcode-select --install`
-in Terminal and finish the installation.
+The downloaded app needs Apple’s [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
+or Xcode for live capture. If you have neither, run `xcode-select --install`
+in Terminal and finish the installation. The bundled CLI can list voices
+and read piped text without developer tools.
 
 ### Download the app
 
@@ -290,8 +291,8 @@ the release ZIP in Applications, run the bundled CLI directly.
 ```
 
 Use that path in place of `./run.sh` in the examples below. From a checkout,
-`./run.sh` builds the CLI on first use and after source changes. Press
-**Ctrl-C** to stop.
+`./run.sh` builds the CLI and its helpers. For repeated calls, invoke
+`.build/inkfall` directly to skip the build step. Press **Ctrl-C** to stop.
 
 ```sh
 # Check the installed build without starting or attaching to Skydive

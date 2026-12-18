@@ -18,9 +18,16 @@ Applications. macOS may ask for Keychain access again.
   models with eight local English voices. Apple’s Command Line Tools are
   enough for live capture. See [setup and safety](README.md#quick-start).
 - The menu has a new app icon and uses Swift Observation to keep voice
-  selection, previews and connection status in sync.
+  selection, previews and connection status in sync. ElevenLabs preview
+  playback and its completion callbacks now update on the main actor.
 - **Forget Key** switches active ElevenLabs playback to macOS even if the
   picker closes while Keychain finishes deleting the saved key.
+- Drop-in adapters are rechecked in the catalog where Inkfall found them.
+  A changed or missing player still fails the revision check.
+- The menu and CLI use the same default model and voice choices when a
+  catalog-backed player is selected without an explicit voice.
+- Only the capture helper loads LLDB. The bundled CLI can read a JSON
+  Lines stream with `--stdin` without developer tools installed.
 
 ### Building and testing
 

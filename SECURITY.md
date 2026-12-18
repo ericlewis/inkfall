@@ -61,8 +61,10 @@ copies of the Skydive binaries.
   receives reply text. Only install trusted programs. The reduced process
   environment does not sandbox them or restrict network access. The menu
   checks a saved fingerprint of the installation path, manifest and
-  executable metadata before reusing a drop-in. This can detect changes
-  but cannot authenticate a publisher or verify other files the player loads.
+  executable metadata before reusing a drop-in. Availability checks use
+  the original catalog, even when a custom folder is selected. This can
+  detect changes but cannot authenticate a publisher or verify other files
+  the player loads.
 - **Fallback and alerts.** A fallback uses only a macOS voice on this
   Mac. Notifications use fixed messages and exclude reply text, prompts,
   voice names, diagnostic output and credentials. Both features start off.

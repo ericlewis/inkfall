@@ -21,7 +21,8 @@ connects the project to Inkfall in App Store Connect.
 The [post-clone script](../Xcode/ci_scripts/ci_post_clone.sh) checks Swift
 formatting, builds release products, runs the Xcode and SwiftPM tests,
 verifies local app signatures and icons, inspects an unsigned archive, and
-tests speech using dry runs and simulated providers. A failure stops the
+tests speech using dry runs and simulated providers. It checks all three
+packages for unintended LLDB linkage outside `InkfallCapture`. A failure stops the
 build. Look for **Run ci_post_clone.sh script** in the action log.
 
 To reproduce the checks, use a fresh clone with full Xcode selected.

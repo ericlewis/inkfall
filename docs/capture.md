@@ -143,9 +143,10 @@ failed capture or bypass any attachment checks.
 Install Apple’s [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
 with `xcode-select --install` or use full Xcode. Live capture needs
 `LLDB.framework`, its matching `debugserver`, and `dyld_info` for offline
-discovery. Inkfall doesn’t bundle those components. Building the v0.2.0
-menu app requires full Xcode. The prebuilt CLI’s
-`--stdin` mode runs without loading the capture helper.
+discovery. Inkfall doesn’t bundle those components. Only the capture
+helper links LLDB. You can run the prebuilt CLI’s `--stdin` and
+`--list-engines` modes without installing developer tools. Building the
+menu app from source requires full Xcode.
 
 The v0.2.0 ZIP targets macOS 27 on Apple silicon. Its capture helper looks
 for LLDB in `/Applications/Xcode.app/Contents/SharedFrameworks` first and

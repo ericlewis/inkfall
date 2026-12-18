@@ -77,7 +77,10 @@ SwiftPM scheme. The menu builds above use local ad hoc signatures.
 
 The menu app starts the CLI, which launches the capture and speech helpers.
 Among the shipped executables, only `InkfallCapture` links LLDB. The
-watchdog runs in its own process.
+watchdog runs in its own process. The launchers and Xcode schemes build
+capture separately so the menu and CLI can start without loading LLDB.
+Use `swift build` or `./run.sh` before live capture. The narrower
+`swift build --product inkfall` builds the CLI and speech helpers only.
 
 ```sh
 swift build
@@ -177,6 +180,13 @@ For a new voice, start with the [adapter guide](docs/adapters.md).
 Use an absolute temporary path in `INKFALL_ADAPTER_DIR` to test discovery
 without editing your usual adapters folder. Verify that listing an adapter
 never launches it and that invalid settings fail before playback.
+
+In Swift, use `SpeechEngine.engine(withID:)` for a built-in ID or a player
+in the default catalog. For a custom root, use `AdapterCatalog.discover(in:)`
+or `AdapterCatalog.installed(_:in:)`. A discovered engine keeps its original
+catalog for availability checks. Pass `nil` to `select` for either default
+model or voice. The empty voice string in stored preferences and service
+messages continues to select the default voice.
 
 ## Send a pull request
 
