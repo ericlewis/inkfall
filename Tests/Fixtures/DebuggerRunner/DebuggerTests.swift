@@ -200,6 +200,13 @@ import Foundation
             signal(SIGPIPE, SIG_IGN)
             let modes = CommandLine.arguments.count > 1 ? Array(CommandLine.arguments.dropFirst()) : defaultModes
             do {
+                if modes.contains("--app") {
+                    guard modes.count == 3, modes[0] == "livekit", modes[1] == "--app", !modes[2].isEmpty else {
+                        throw CaptureError("usage: InkfallDebuggerTests livekit --app /path/to/Skydive.app")
+                    }
+                    try run(mode: "livekit", app: URL(fileURLWithPath: modes[2]))
+                    return
+                }
                 if let invalid = modes.first(where: { $0 != "livekit" && !defaultModes.contains($0) }) {
                     throw CaptureError("unknown fixture mode: \(invalid)")
                 }
@@ -225,15 +232,18 @@ import Foundation
             }
         }
 
-        static func run(mode: String) throws {
+        static func run(
+            mode: String,
+            app: URL = URL(fileURLWithPath: "/Applications/ChatGPT.app/Contents/Resources/Skydive.app")
+        ) throws {
             if mode == "normal" { try checkPackets() }
+            // Only the verified framework comes from this bundle. LLDB still
+            // attaches exclusively to the DebuggerFixture child below.
             let plan =
                 mode == "livekit"
                 ? try CapturePlan.discover(
-                    executable: URL(
-                        fileURLWithPath:
-                            "/Applications/ChatGPT.app/Contents/Resources/Skydive.app/Contents/MacOS/Skydive"
-                    ).resolvingSymlinksInPath()) : nil
+                    executable: app.appendingPathComponent("Contents/MacOS/Skydive").resolvingSymlinksInPath()
+                ) : nil
             let fixture = Bundle.main.executableURL!.deletingLastPathComponent()
                 .appendingPathComponent("DebuggerFixture").resolvingSymlinksInPath()
             var locations = try sites(for: fixture, plan: plan)

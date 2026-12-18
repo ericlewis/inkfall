@@ -38,6 +38,12 @@ matched. A missing match leaves request-based stops available. Offline
 discovery leaves `runtime_events` set to `unchecked`. An app version
 number alone tells you very little about compatibility.
 
+To compare an update, run `--discover` on both copies of `Skydive.app`.
+Compare the app hashes to confirm the builds differ. Offsets can move
+between builds. If ChatGPT runs Skydive from a separate folder, check that
+copy after the update too. The [LiveKit fixture](#verification) can test
+the new framework with synthetic replies before you install the update.
+
 ### What happens when you connect
 
 1. **Before attachment**, [verification](../Sources/InkfallCaptureCore/Verification.swift) checks the
@@ -70,8 +76,8 @@ receive path. It skips other callers and messages larger than 256 KiB.
 While Skydive is stopped, Inkfall copies the bytes in one read and requests
 resume. An ordered worker then parses the JSON and assembles lines. If the
 worker queue overflows or fails to drain, capture ends with an error.
-[Measurements and live test history](../RELEASE_NOTES.md#validation) cover
-one Skydive build.
+[Validation results](../RELEASE_NOTES.md#validation) cover offline discovery
+on two builds and live replies on one.
 
 macOS can suspend a task for a breakpoint without flagging the process as
 stopped. The debugger loop signals the watchdog after resuming and during
@@ -263,14 +269,21 @@ Run the debugger fixtures separately in the default debug configuration.
 Release builds omit the test hooks. The first command starts a small test
 program and checks capture, resume, backpressure and detach. It deliberately
 stalls that test process for five seconds to verify recovery. The second
-also requires the LiveKit framework bundled with ChatGPT in
-`/Applications/ChatGPT.app`.
+uses the LiveKit framework inside `/Applications/ChatGPT.app` by default.
 
 ```sh
 swift run InkfallDebuggerTests
 swift run InkfallDebuggerTests livekit
 ```
 
-Both fixtures attach LLDB only to their own test processes. They verify
-the debugger path independently of live Skydive replies and audible
-playback. The local app build is ad hoc signed for testing on your Mac.
+To test another signed bundle, pass the path to the inner `Skydive.app`.
+
+```sh
+swift run InkfallDebuggerTests livekit --app "/path/to/Skydive.app"
+```
+
+The runner verifies the app and framework before loading LiveKit in a
+disposable child. LLDB attaches only to that child. The fixture checks
+synthetic replies, caller filtering, payload limits and resume after
+detach. It never launches Skydive or plays audio. Only a live request
+can confirm the installed version still sends compatible reply events.

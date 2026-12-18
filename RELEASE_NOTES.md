@@ -9,6 +9,8 @@
   the capsule search field on macOS 27.
 - App packaging keeps the ARM64 slice of each helper. CI checks the
   architecture and minimum macOS version of the app and five core helpers.
+- The [LiveKit test](docs/capture.md#verification) accepts a signed
+  `Skydive.app` path so you can check a downloaded update before installing it.
 
 ## [v0.2.0](https://github.com/ericlewis/inkfall/releases/tag/v0.2.0) · December 18, 2026
 
@@ -163,6 +165,12 @@ silicon. Its prebuilt capture helper requires Xcode at
   The JSON Lines stream is unchanged.
 
 ## Validation
+
+- Automatic discovery passed on two signed Skydive builds. The receive
+  call moved in the second build. Both v0.2.0 and the development CLI
+  found it without a code change. Synthetic messages passed through both
+  LiveKit frameworks in a test process. Live replies on the second build
+  remain unverified.
 
 - The [retired mic detector](docs/mic-barge-in.md) caused playback
   attenuation and output restarts. Its final speaker test played clearly

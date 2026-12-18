@@ -412,7 +412,8 @@ See the [security policy](SECURITY.md) for details and private reporting.
 
 The next checks build on the [live results and simulations](RELEASE_NOTES.md#validation).
 
-- [ ] Verify automatic discovery and reply capture on a second Skydive build.
+- [x] Verify [automatic discovery and synthetic LiveKit replies](docs/capture.md#verification) on two signed Skydive builds.
+- [ ] Verify live reply capture on the second Skydive build.
 - [ ] Measure early-sentence accuracy and time to first audio across varied replies.
 - [ ] Verify live playback and interruption for each optional cloud adapter.
 - [x] Verify barge-in with a spoken Skydive request and live ElevenLabs audio.
