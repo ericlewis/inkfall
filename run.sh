@@ -67,7 +67,7 @@ if [[ $unsafe_live != true ]]; then
 fi
 
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-capture=(/usr/bin/python3 "$repo_dir/skydivemon.py" --unsafe-live)
+capture=(/usr/bin/python3 "$repo_dir/inkfall.py" --unsafe-live)
 speaker=(/usr/bin/python3 "$repo_dir/speak.py" --mode "$mode")
 if [[ -n $pid ]]; then
     capture+=(--pid "$pid")

@@ -38,7 +38,7 @@ def read_until(stream, predicate, timeout=8):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="skydivemon-test-") as directory:
+    with tempfile.TemporaryDirectory(prefix="inkfall-test-") as directory:
         binary = Path(directory) / "mock_peer"
         subprocess.run(["clang", "-O0", "-g", str(ROOT / "tests/mock_peer.c"), "-o", str(binary)], check=True)
         fixture = subprocess.Popen([str(binary)], stdout=subprocess.PIPE, text=True, bufsize=1)
@@ -46,7 +46,7 @@ def main():
         try:
             assert fixture.stdout.readline().strip() == "READY"
             script = (
-                "import signal, sys; from pathlib import Path; import skydivemon as m; "
+                "import signal, sys; from pathlib import Path; import inkfall as m; "
                 "signal.signal(signal.SIGTERM, m._signal_stop); m._diagnose=True; "
                 "m._run(int(sys.argv[1]), Path(sys.argv[2]), test_symbol='mock_receive')"
             )

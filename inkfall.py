@@ -451,7 +451,7 @@ def _run(pid, executable, test_symbol=None):
         if not breakpoint.IsValid() or breakpoint.GetNumLocations() != 1:
             raise RuntimeError("receive breakpoint did not resolve")
         listener = debugger.GetListener()
-        writer = threading.Thread(target=_write_output, name="skydivemon-output", daemon=True)
+        writer = threading.Thread(target=_write_output, name="inkfall-output", daemon=True)
         writer.start()
         stale = _lldb.SBEvent()
         while listener.GetNextEvent(stale):
@@ -495,20 +495,20 @@ def _run(pid, executable, test_symbol=None):
             if state not in (_lldb.eStateExited, _lldb.eStateDetached):
                 detach_error = process.Detach()
                 if not detach_error.Success():
-                    print("skydivemon: LLDB detach failed", file=sys.stderr, flush=True)
+                    print("inkfall: LLDB detach failed", file=sys.stderr, flush=True)
         if 'writer' in locals():
             _emit(None)
             writer.join(timeout=1)
             if writer.is_alive():
                 _lost_final += 1
         if _dropped_output:
-            print("skydivemon: dropped {} output events".format(_dropped_output),
+            print("inkfall: dropped {} output events".format(_dropped_output),
                   file=sys.stderr, flush=True)
         if _lost_final:
-            print("skydivemon: lost {} finalized responses; output stalled".format(_lost_final),
+            print("inkfall: lost {} finalized responses; output stalled".format(_lost_final),
                   file=sys.stderr, flush=True)
         if _output_broken:
-            print("skydivemon: output pipe closed; response delivery interrupted",
+            print("inkfall: output pipe closed; response delivery interrupted",
                   file=sys.stderr, flush=True)
         _lldb.SBDebugger.Destroy(debugger)
         _lldb.SBDebugger.Terminate()
@@ -526,7 +526,7 @@ def main():
                         help="allow experimental debugger attachment")
     args = parser.parse_args()
     if not args.unsafe_live:
-        print("skydivemon: live attachment requires --unsafe-live", file=sys.stderr)
+        print("inkfall: live attachment requires --unsafe-live", file=sys.stderr)
         return 2
     _diagnose = args.diagnose
     _diagnose_schema = args.diagnose_schema
@@ -540,7 +540,7 @@ def main():
         if _lost_final or _output_broken:
             return 1
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
-        print("skydivemon: {}".format(error), file=sys.stderr)
+        print("inkfall: {}".format(error), file=sys.stderr)
         return 1
     return 0
 

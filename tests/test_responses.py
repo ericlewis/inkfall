@@ -11,9 +11,9 @@ from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from skydivemon import ResponseAssembler
+from inkfall import ResponseAssembler
 from speak import SpeechInput, SpeechQueue
-import skydivemon as capture
+import inkfall as capture
 import speak as speaker
 
 
