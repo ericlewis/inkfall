@@ -56,20 +56,36 @@ final class SkydiveCompanion: NSObject, ObservableObject, NSPopoverDelegate {
         let pressed = NSEvent.pressedMouseButtons & 1 != 0
         let poll = tracker.poll(at: ProcessInfo.processInfo.systemUptime, mouseDown: pressed)
         guard poll != .skip else { return }
+        let windowNumber = tracker.windowNumber
         sampling = true
         worker.async { [weak self, generation] in
-            let bar = autoreleasepool { SkydiveBar.locate(pid: pid, moving: poll == .moving) }
+            let sample = autoreleasepool {
+                SkydiveBar.locate(pid: pid, moving: poll == .moving, windowNumber: windowNumber)
+            }
             DispatchQueue.main.async {
                 guard let self, self.generation == generation else { return }
                 self.sampling = false
-                let hide = self.tracker.shouldHide(bar, at: ProcessInfo.processInfo.systemUptime)
-                if let bar { self.show(bar, mouseDown: pressed || NSEvent.pressedMouseButtons & 1 != 0) }
-                else if hide { self.hide() }
+                let time = ProcessInfo.processInfo.systemUptime
+                let screens = NSScreen.screens
+                guard let height = screens.first?.frame.height else { self.hide(); return }
+                let visible = screens.map(\.visibleFrame)
+                let below = self.panel.flatMap { $0.isVisible ? $0.windowNumber : nil } ?? 0
+                let bar = sample.map { raw in
+                    self.tracker.fit(raw, at: time, moving: poll == .moving,
+                                     primaryHeight: height, visible: visible) { point in
+                        NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: below)
+                    }
+                }
+                let hide = self.tracker.shouldHide(bar, at: time)
+                if let bar {
+                    self.show(bar, mouseDown: pressed || NSEvent.pressedMouseButtons & 1 != 0,
+                              height: height, visible: visible)
+                } else if hide { self.hide() }
             }
         }
     }
 
-    private func show(_ bar: SkydiveBar, mouseDown: Bool) {
+    private func show(_ bar: SkydiveBar, mouseDown: Bool, height: CGFloat, visible: [CGRect]) {
         // Dismiss before the panel moves. Never drag an attached popover
         // through a screen edge, or dismiss it just for pressing the mouse.
         if mouseDown, let restingPosition {
@@ -80,9 +96,7 @@ final class SkydiveCompanion: NSObject, ObservableObject, NSPopoverDelegate {
         } else {
             restingPosition = bar.position
         }
-        let screens = NSScreen.screens
-        guard let height = screens.first?.frame.height,
-              let frame = bar.buttonFrame(primaryHeight: height, visible: screens.map(\.visibleFrame))
+        guard let frame = bar.buttonFrame(primaryHeight: height, visible: visible)
         else { hide(); return }
         let panel = self.panel ?? SkydivePanel(openControls: { [weak self] in self?.settings() },
                                                refresh: { [weak self] in self?.update() })

@@ -4,31 +4,49 @@ import ApplicationServices
 // WindowServer and Accessibility use a top-left origin on the primary display.
 // A wider transparent panel hosts either the input bar or the orb and its label.
 struct SkydiveBar {
-    let bounds: CGRect
+    private(set) var bounds: CGRect
     let level: Int
-    let loading: Bool
+    private(set) var loading: Bool
     var isOrb = false
     // Track the host instead of the row. Expanding the field or changing
     // between a pill and an input must not count as dragging Skydive.
     private(set) var windowOrigin: CGPoint?
+    private(set) var windowNumber: Int?
     var position: CGPoint { windowOrigin ?? CGPoint(x: bounds.midX, y: bounds.midY) }
 
     // The idle (240 pt) and typing (430 pt) rows share a 509 × 116 pt
     // transparent window. Its size alone cannot distinguish them.
+    private static let compactWidth: CGFloat = 240
     private static let expandedWidth: CGFloat = 430
 
-    static func locate(pid: pid_t, moving: Bool) -> SkydiveBar? {
-        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
-                                                        kCGNullWindowID) as? [NSDictionary] else { return nil }
+    static func locate(pid: pid_t, moving: Bool, windowNumber: Int?) -> SkydiveBar? {
+        let windows: [NSDictionary]
+        if moving, let windowNumber {
+            // This Core Graphics API takes the IDs themselves as pointer-sized
+            // array entries, with no retain/release callbacks.
+            var entry = UnsafeRawPointer(bitPattern: windowNumber)
+            guard let ids = CFArrayCreate(nil, &entry, 1, nil),
+                  let rows = CGWindowListCreateDescriptionFromArray(ids) as? [NSDictionary] else { return nil }
+            windows = rows.filter { $0[kCGWindowIsOnscreen] as? Bool == true }
+        } else {
+            guard let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+                                                         kCGNullWindowID) as? [NSDictionary] else { return nil }
+            windows = rows
+        }
         let layer = Int(CGWindowLevelForKey(.overlayWindow)) + 2
+        var inputWindow: Int?
         let panels = windows.compactMap { window -> CGRect? in
             guard window[kCGWindowOwnerPID] as? pid_t == pid,
                   window[kCGWindowLayer] as? Int == layer,
                   (window[kCGWindowAlpha] as? Double ?? 0) > 0,
-                  let dict = window[kCGWindowBounds] as? NSDictionary else { return nil }
-            return CGRect(dictionaryRepresentation: dict)
+                  let dict = window[kCGWindowBounds] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: dict) else { return nil }
+            if frame.size == inputSize || isStatusPanel(frame) {
+                inputWindow = window[kCGWindowNumber] as? Int
+            }
+            return frame
         }
-        return resolve(in: panels, level: layer, moving: moving) {
+        var result = resolve(in: panels, level: layer, moving: moving) {
             guard AXIsProcessTrusted() else { return nil }
             let app = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(app, 0.08)
@@ -47,6 +65,8 @@ struct SkydiveBar {
             }
             return nil
         }
+        if result?.windowOrigin != nil { result?.windowNumber = inputWindow }
+        return result
     }
 
     // WindowServer rounds positions to points while AX can return half-points.
@@ -64,6 +84,8 @@ struct SkydiveBar {
         panel.width == 509 && (panel.height == 157 || panel.height == 191)
     }
 
+    private static let inputSize = CGSize(width: 509, height: 116)
+
     static func resolve(in panels: [CGRect], level: Int, moving: Bool = false,
                         accessible: () -> SkydiveBar?) -> SkydiveBar? {
         let known = knownPanel(in: panels, level: level)
@@ -79,19 +101,57 @@ struct SkydiveBar {
     struct Tracker {
         private var previous: SkydiveBar?
         private var nextIdle: TimeInterval = 0
+        private var nextSurvey: TimeInterval = 0
         private var fastUntil: TimeInterval = 0
+        private var missingEdgeSince: TimeInterval?
+        var windowNumber: Int? { previous?.windowNumber }
 
         enum Poll { case skip, normal, moving }
 
-        func poll(at time: TimeInterval, mouseDown: Bool) -> Poll {
-            if time < fastUntil { return .moving }
-            if mouseDown, let previous {
-                // Pressing Inkfall itself must not move the button out from
-                // under the pointer when AX measured a compact input row.
-                if !previous.isOrb && previous.bounds.width < expandedWidth { return .normal }
-                return .moving
+        mutating func poll(at time: TimeInterval, mouseDown: Bool) -> Poll {
+            if time < fastUntil || (mouseDown && previous != nil) { return .moving }
+            guard time >= nextIdle else { return .skip }
+            if windowNumber != nil && time < nextSurvey { return .moving }
+            nextSurvey = time + 0.25
+            return .normal
+        }
+
+        // Keep a measured field attached to its host during translation. A
+        // hit test against a moving window can observe a different frame
+        // from the one WindowServer just reported.
+        mutating func fit(_ bar: SkydiveBar, at time: TimeInterval, moving: Bool,
+                          primaryHeight: CGFloat, visible: [CGRect],
+                          windowAt: (CGPoint) -> Int) -> SkydiveBar {
+            guard !bar.isOrb, let number = bar.windowNumber, let origin = bar.windowOrigin else { return bar }
+            let prior = previous.flatMap { !$0.isOrb && $0.windowNumber == number ? $0 : nil }
+            // Use the same coordinate source on survey and movement frames.
+            // AX and WindowServer can differ by half a point at rest.
+            let center = CGPoint(x: origin.x + inputSize.width / 2, y: primaryHeight - bar.bounds.midY)
+            guard let screen = visible.first(where: { $0.contains(center) }) else { return bar }
+            var result = bar
+            if moving, let prior { result.loading = prior.loading }
+            let translated = prior.map { $0.position != bar.position } ?? false
+            let direction: CGFloat = center.x <= screen.midX ? 1 : -1
+            if translated, let prior {
+                missingEdgeSince = nil
+                result.bounds = prior.bounds.offsetBy(dx: origin.x - prior.position.x, dy: origin.y - prior.position.y)
+                return result
             }
-            return time >= nextIdle ? .normal : .skip
+            let width = SkydiveBar.fieldWidth { radius in
+                windowAt(CGPoint(x: center.x + direction * radius, y: center.y)) == number
+            }
+            if let width {
+                result.bounds.size.width = width
+                missingEdgeSince = nil
+            } else if let prior {
+                let since = missingEdgeSince ?? time
+                missingEdgeSince = since
+                if time - since < 0.25 { result.bounds.size.width = prior.bounds.width }
+            } else {
+                missingEdgeSince = nil
+            }
+            result.bounds.origin.x = center.x - result.bounds.width / 2
+            return result
         }
 
         // A moving panel can pause on a single frame or coast after mouse-up.
@@ -104,12 +164,28 @@ struct SkydiveBar {
                 nextIdle = time + 0.25
                 return true
             }
-            // Expanding around a fixed center isn't a drag. Comparing origins
-            // would alternate between the narrow AX and wide fallback frames.
-            if let previous, previous.position != bar.position { fastUntil = time + 0.15 }
-            nextIdle = time + 0.12
+            if let previous, previous.position != bar.position || previous.bounds.width != bar.bounds.width {
+                fastUntil = time + 0.15
+            }
+            nextIdle = time + (bar.isOrb || bar.windowNumber == nil ? 0.12 : 1.0 / 30)
             return false
         }
+    }
+
+    // At the field's midline only the visible input accepts clicks. Test
+    // the two resting sizes first, then bisect the edge during animation.
+    // No clicks, pixels, window titles or field contents are involved.
+    static func fieldWidth(contains: (CGFloat) -> Bool) -> CGFloat? {
+        let compact = compactWidth / 2, expanded = expandedWidth / 2
+        guard contains(compact - 2), !contains(expanded + 3) else { return nil }
+        var low = compact + 1, high = expanded - 2
+        if !contains(low) { return compactWidth }
+        if contains(high) { return expandedWidth }
+        while high - low > 1 {
+            let middle = (low + high) / 2
+            if contains(middle) { low = middle } else { high = middle }
+        }
+        return high.rounded() * 2
     }
 
     static func inputRow(_ row: CGRect, buttons: [CGRect], level: Int) -> SkydiveBar? {
@@ -126,7 +202,7 @@ struct SkydiveBar {
     // The measured 68 pt orb group is centered on the window, independent
     // of the variable-width label and its trailing stop button.
     static func knownPanel(in panels: [CGRect], level: Int) -> SkydiveBar? {
-        let matches = panels.filter { $0.size == CGSize(width: 509, height: 116) || isStatusPanel($0) }
+        let matches = panels.filter { $0.size == inputSize || isStatusPanel($0) }
         guard matches.count == 1, let frame = matches.first else { return nil }
         if isStatusPanel(frame) {
             let orb = CGRect(x: frame.midX - 34, y: frame.minY + 26, width: 68, height: 68)

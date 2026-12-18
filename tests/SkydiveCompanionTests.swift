@@ -30,7 +30,7 @@ struct SkydiveBar {
     static var started = DispatchSemaphore(value: 0)
     let loading: Bool
     let moving: Bool
-    static func locate(pid: pid_t, moving: Bool) -> Self? {
+    static func locate(pid: pid_t, moving: Bool, windowNumber: Int?) -> Self? {
         if let hold {
             started.signal()
             precondition(hold.wait(timeout: .now() + 2) == .success)
@@ -40,6 +40,9 @@ struct SkydiveBar {
     let bounds = CGRect(x: origin.x, y: origin.y, width: width, height: 36)
     func buttonFrame(primaryHeight: CGFloat, visible: [CGRect]) -> CGRect? { Self.onScreen ? bounds : nil }
     struct Tracker {
+        var windowNumber: Int? { nil }
+        func fit(_ bar: SkydiveBar, at: TimeInterval, moving: Bool, primaryHeight: CGFloat,
+                 visible: [CGRect], windowAt: (CGPoint) -> Int) -> SkydiveBar { bar }
         enum Poll { case skip, moving, normal }
         func poll(at time: TimeInterval, mouseDown: Bool) -> Poll { mouseDown ? .moving : .normal }
         func shouldHide(_ bar: SkydiveBar?, at time: TimeInterval) -> Bool { bar == nil }
@@ -78,6 +81,7 @@ final class NSHostingController {
 }
 @MainActor final class SkydivePanel {
     static weak var latest: SkydivePanel?
+    let windowNumber = 12
     let openControls: () -> Void
     let refresh: () -> Void
     let contentView: MockView? = MockView()

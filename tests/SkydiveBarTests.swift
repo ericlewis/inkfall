@@ -76,7 +76,8 @@ enum SkydiveBarTests {
         let compact = SkydiveBar.resolve(in: [panel], level: 104) { idle }!
         precondition(compact.position == fallback.position)
         precondition(compact.position == SkydiveBar.knownPanel(in: [listening], level: 104)?.position)
-        checkInput(panel: panel, visible: visible, compact: compact, fallback: fallback)
+        checkInput(panel: panel, visible: visible, fallback: fallback)
+        checkFieldTracking(panel: panel, screen: visible)
         // The secondary display is left of the primary and 100 points higher.
         let other = visible.offsetBy(dx: -1512, dy: 100)
         let moved = SkydiveBar(bounds: row.offsetBy(dx: -1512, dy: -100), level: 104, loading: false)
@@ -94,7 +95,7 @@ enum SkydiveBarTests {
         print("Skydive button placement and state tests passed")
     }
 
-    private static func checkInput(panel: CGRect, visible: CGRect, compact: SkydiveBar, fallback: SkydiveBar) {
+    private static func checkInput(panel: CGRect, visible: CGRect, fallback: SkydiveBar) {
         let safe = fallback.buttonFrame(primaryHeight: 982, visible: [visible])!
         precondition(safe == CGRect(x: 977.5, y: 900, width: 36, height: 36))
         // In the 1018 × 232 px screenshot the input ends at x=939 px.
@@ -109,15 +110,6 @@ enum SkydiveBarTests {
             precondition(precise.buttonFrame(primaryHeight: 982, visible: [visible])!.minX == field.maxX + 6)
             precondition(safe.minX >= field.maxX + 6)
         }
-        // Mouse-down without motion preserves the narrow AX hit target. A
-        // width-only change or an AX miss must not trigger a fast-mode loop.
-        var tracker = SkydiveBar.Tracker()
-        _ = tracker.shouldHide(compact, at: 0)
-        precondition(tracker.poll(at: 0.01, mouseDown: true) == .normal)
-        _ = tracker.shouldHide(fallback, at: 0.02)
-        precondition(tracker.poll(at: 0.03, mouseDown: false) == .skip)
-        _ = tracker.shouldHide(compact, at: 0.2)
-        precondition(tracker.poll(at: 0.21, mouseDown: false) == .skip)
         for index in 1...120 {
             let dx = CGFloat(index) * 2
             let dy = CGFloat(index)
@@ -131,6 +123,80 @@ enum SkydiveBarTests {
         let edge = panel.offsetBy(dx: 600, dy: 0)
         let flipped = SkydiveBar.knownPanel(in: [edge], level: 104)!
         precondition(flipped.buttonFrame(primaryHeight: 982, visible: [visible])!.maxX == flipped.bounds.minX - 6)
+    }
+
+    private static func checkFieldTracking(panel: CGRect, screen: CGRect) {
+        // Same outer panel for the entire animation. Only the interactive
+        // part of the window changes. AX may be absent throughout.
+        let id = 91
+        var tracker = SkydiveBar.Tracker()
+        var now = 0.0
+        func sample(_ host: CGRect, width: CGFloat?, moving: Bool = false,
+                    number: Int = 91, on display: CGRect? = nil) -> CGRect {
+            let visible = [display ?? screen]
+            let raw = SkydiveBar.knownPanel(in: [host], level: 104)!
+            let input = SkydiveBar(bounds: raw.bounds, level: 104, loading: false,
+                                   windowOrigin: host.origin, windowNumber: number)
+            var calls = 0
+            let bar = tracker.fit(input, at: now, moving: moving, primaryHeight: 982, visible: visible) { p in
+                calls += 1
+                precondition(p.y == 982 - host.midY)
+                guard let width else { return 0 }
+                return abs(p.x - host.midX) <= width / 2 ? id : 0
+            }
+            precondition(calls <= 11)
+            precondition(!tracker.shouldHide(bar, at: now))
+            now += 1.0 / 120
+            return bar.buttonFrame(primaryHeight: 982, visible: visible)!
+        }
+
+        let compact = sample(panel, width: 240)
+        precondition(compact.minX == panel.midX + 126)
+        precondition(tracker.poll(at: now, mouseDown: true) == .moving)
+        precondition(sample(panel, width: 240, moving: true) == compact)
+        precondition(sample(panel, width: nil) == compact)
+        var last = compact
+        for width in stride(from: CGFloat(240), through: 430, by: 0.5) {
+            let frame = sample(panel, width: width)
+            let gap = frame.minX - (panel.midX + width / 2)
+            precondition((5...8).contains(gap))
+            precondition(frame.minX >= last.minX && frame.midY == compact.midY)
+            last = frame
+        }
+        precondition(last.minX == panel.midX + 221)
+        for width in stride(from: CGFloat(430), through: 240, by: -0.5) {
+            let frame = sample(panel, width: width)
+            precondition(frame.minX <= last.minX && frame.midY == compact.midY)
+            last = frame
+        }
+        precondition(last == compact)
+        // A delayed hit test during motion must never replace a measured
+        // 240 pt field with the 430 pt fallback, even on a long drag.
+        for i in 1...120 {
+            let dx = CGFloat(i), dy = CGFloat(i * 2)
+            precondition(tracker.poll(at: now, mouseDown: true) == .moving)
+            let frame = sample(panel.offsetBy(dx: dx, dy: dy), width: nil, moving: true)
+            precondition(frame == compact.offsetBy(dx: dx, dy: -dy))
+        }
+        precondition(sample(panel, width: 240) == compact)
+        let left = sample(panel, width: 240, on: CGRect(x: 100, y: 0, width: 800, height: 948))
+        precondition(left.maxX == panel.midX - 126)
+        // A different window cannot inherit the old offset. An ambiguous
+        // hit (including a window opaque across the entire host) fails wide.
+        precondition(sample(panel, width: 240, number: 99).minX == panel.midX + 221)
+        precondition(sample(panel, width: 509).minX == panel.midX + 221)
+        precondition(sample(panel, width: 240) == compact)
+        precondition(sample(panel, width: nil) == compact)
+        now += 0.20
+        precondition(sample(panel, width: nil) == compact)
+        now += 0.05
+        precondition(sample(panel, width: nil).minX == panel.midX + 221)
+        precondition(sample(panel, width: 240) == compact)
+        // The host can extend off the left edge even when the field is
+        // fully on screen. Its transparent margins must not set the gap.
+        let offset = panel.offsetBy(dx: -617, dy: 0)
+        precondition(sample(offset, width: nil, moving: true) == compact.offsetBy(dx: -617, dy: 0))
+        precondition(sample(offset, width: 240).minX == 265.5)
     }
 
     private static func checkClearance(_ button: CGRect, panel: CGRect, width: CGFloat) {

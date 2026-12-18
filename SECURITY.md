@@ -21,6 +21,10 @@ copies of the Skydive binaries.
   process. It verifies the app and framework before attaching and validates
   incoming events before forwarding text. A debugger stall can freeze
   Skydive. See [capture safeguards](docs/capture.md#why-the-debugger-pauses).
+- **Waveform placement.** [Show beside Skydive](docs/capture.md#how-the-waveform-follows-skydive)
+  uses window positions and hit testing. If Accessibility is already
+  allowed, Inkfall can also check control roles and bounds. Positioning
+  the waveform takes no screenshots, sends no clicks and reads no field values.
 - **Reply text.** Incoming events can contain more information than the
   lines Inkfall emits. The outgoing request marker omits the prompt. A
   reply can still repeat private information or include a drawn annotation.

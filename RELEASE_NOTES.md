@@ -13,15 +13,16 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 - Opens the controls on every waveform click. **Stop Speaking** and
   **Stop Preview** stay inside the controls. The waveform follows the
   input bar during drags and sits at the orb’s upper right to keep
-  Skydive’s stop button clear, even with long task labels. It reserves
-  room for the expanded input when the field width is unknown. Dragging
+  Skydive’s stop button clear, even with long task labels. It tracks the
+  [field’s clickable edge](docs/capture.md#how-the-waveform-follows-skydive)
+  without requiring Accessibility and keeps its offset during a drag.
+  A brief missed measurement no longer pushes the button sideways. Dragging
   Skydive dismisses the floating controls once the window moves.
 - Plays ElevenLabs samples from either picker. **Stop Preview** stops
   the sample without interrupting replies. A built-in player reporting
   active speech cancels pending and playing previews.
 - Keeps the waveform in sync if playback starts before the service
-  reports readiness. When Accessibility misses a sample, the button
-  can still follow a single compact panel using window geometry.
+  reports readiness.
 - Adds a menu option to use a macOS voice when the preferred player fails.
   Optional macOS notifications report errors and fallback activation.
   Both settings start off. The fallback never replaces the saved preference.
@@ -89,10 +90,14 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 - Offscreen menu checks cover short and multiline selections. A two-line
   ElevenLabs name fit in the original 354-point-wide panel. Longer names
   increased the height of the voice row.
-- Synthetic tests check 381 input widths and stop-button clearance across
-  899 label widths for each observed orb layout. They simulate dragging at
-  60 and 120 Hz, a delayed lookup, a stationary click and the menu closing
-  when the window moves.
+- In a live check of the stationary 240-point field, the gap between
+  the field and waveform fell from 100.5 to 5.5 points. It held steady
+  for 55 seconds. This check did not measure drag latency.
+- Synthetic tests cover expansion and collapse across 381 input widths,
+  missed measurements, a 120-frame drag and stop-button clearance across
+  899 label widths for each observed orb layout. They also simulate
+  dragging at 60 and 120 Hz, a delayed lookup, a stationary click and
+  the menu closing when the window moves.
 - A public ElevenLabs MP3 downloaded and played with the test player
   muted. Offline tests cover missing clips, credential isolation, size
   limits, cancellation, switching samples and late playback completions.

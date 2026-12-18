@@ -114,6 +114,25 @@ voice on the existing capture connection. It drops pending audio and
 never forwards the cloud key to the fallback. This does not retry a
 failed capture or bypass any attachment checks.
 
+### How the waveform follows Skydive
+
+**Show beside Skydive** works independently of reply capture. Skydive’s
+compact and expanded fields share a transparent window of the same size.
+To find the visible edge, [Inkfall](../menu/SkydiveBar.swift) asks macOS
+which window would receive a click at points along the field’s midline.
+It excludes its own button, sends no clicks and reads no input text.
+
+During a drag, the [companion](../menu/SkydiveCompanion.swift) follows
+the same window by number and keeps the measured offset. It checks the
+edge again when movement stops. A missed measurement holds the previous
+width for up to 250 ms. If the edge remains unknown, Inkfall uses an
+available Accessibility measurement or reserves the expanded width.
+That can leave extra space beside a compact field.
+
+The orb uses a separate position above the task label so the waveform
+stays clear of Skydive’s stop button. Turning the waveform on does not
+attach LLDB or start speech.
+
 ## Measure early sentences
 
 This opt-in experiment compares three ways of reading a draft without

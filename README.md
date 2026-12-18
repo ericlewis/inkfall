@@ -114,7 +114,9 @@ ElevenLabs or drop-in voice once so Inkfall can remember it next time.
 | **Show beside Skydive** | Off by default. Click the waveform beside Skydive to open Inkfall’s controls, even while a reply is playing. |
 | **Notifications** | Off by default. Enable macOS alerts for connection errors, playback failures and fallback activation. |
 
-With a single Skydive instance open, the waveform follows the input bar.
+With a single Skydive instance open, the waveform follows the edge of
+the input field as it expands and shrinks. It keeps the same gap while
+you drag Skydive.
 When Skydive switches to the orb, the button sits at its upper right,
 clear of the task label and stop button. It moves to the left if space
 is tight. Dragging Skydive closes the floating controls as soon as the
@@ -125,11 +127,12 @@ to cancel a sample.
 Blue indicates the orb or a busy input bar. Orange indicates playback
 from a built-in player. Rebuild older Voca installations
 with `./adapters/voca/setup.sh` and then `./menu.sh` for playback feedback.
-Inkfall uses window geometry and, when already permitted, Accessibility
-to locate the controls without reading input text. If Inkfall can’t
-measure the field, it leaves room for the expanded input. That can leave
-a wider gap beside a short field. The waveform hides if it loses the panel
-or neither side has room. Showing it does not start capture.
+
+[Waveform tracking](docs/capture.md#how-the-waveform-follows-skydive)
+works without Accessibility permission or an active capture session.
+If Inkfall loses the field edge briefly, it keeps the last measured width.
+If the edge stays unavailable, it leaves room for the expanded field.
+The button hides when the panel disappears or neither side has room.
 
 Skydive tells Inkfall when it registers a new request. For spoken requests
 there’s a delay while Skydive processes your speech. Inkfall never opens
