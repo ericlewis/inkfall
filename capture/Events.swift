@@ -222,27 +222,38 @@ final class EventProcessor {
     private let gate = EventGate()
     private let diagnostics: EventTrace
     private let study: SentenceStudy?
+    private let early: Bool
     private let emit: (Data, Bool) -> Void
     private let log: (String) -> Void
     private let runID = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     private var session = 0
     private var commandCount = 0
     private var tasks = Set<EventID>()
-    private var active: [EventID: [String]] = [:]
+    private final class Line {
+        var fragments = [String]()
+        var draft: SentenceDraft?
+        var id: String?
+    }
+    private var active: [EventID: Line] = [:]
     private var completed = Set<EventID>()
 
     init(diagnose: Bool = false, schema: Bool = false, marker: String? = nil, trace: Bool = false,
-         study: Bool = false,
+         study: Bool = false, early: Bool = false,
          emit: @escaping (Data, Bool) -> Void, log: @escaping (String) -> Void) {
         self.emit = emit
         self.log = log
         self.study = study ? SentenceStudy { emit($0, false) } : nil
+        self.early = early && !study
         diagnostics = EventTrace(diagnose: diagnose, schema: schema, marker: marker, trace: trace, log: log)
     }
 
     func checkDeadline() throws { try gate.check() }
 
-    func finish() { study?.finish() }
+    func finish() {
+        study?.finish()
+        for line in active.values { try? retract(line) }
+        active.removeAll()
+    }
 
     func process(_ payload: Data, at nanos: UInt64 = DispatchTime.now().uptimeNanoseconds) throws {
         try checkDeadline()
@@ -263,21 +274,23 @@ final class EventProcessor {
 
         // No partial command, diagnosis or speech from a rejected batch.
         let validation = try gate.accept(compatible)
+        if kind == "session.created" || kind == "session.closed" {
+            for line in active.values { try retract(line) }
+            active.removeAll()
+        }
         if kind == "session.created" {
             session += 1
             commandCount = 0
             tasks.removeAll()
-            active.removeAll()
             completed.removeAll()
         }
-        if kind == "session.closed" { active.removeAll() }
         // Never assemble speech or log event fields during a study.
         if let study {
             if kind == "session.created" || kind == "session.closed" { study.endSession() }
             for task in requests {
                 if let id = EventID(task["id"]), tasks.insert(id).inserted { study.requestStarted() }
             }
-            for update in updates { study.observe(update, at: nanos) }
+            for update in updates { study.observe(update, at: nanos, confirmed: validation != .pending) }
             return
         }
         if validation != .pending {
@@ -291,27 +304,61 @@ final class EventProcessor {
             active.removeAll()
             try send(["type": "request_started", "id": "\(runID)-s\(session)-q\(tasks.count)", "source": source])
         }
-        for update in updates { try assemble(update) }
+        // A completion or cancellation in this batch is already known.
+        // Never speculate on the same command in that case.
+        let terminal = early ? Set(updates.compactMap { update -> EventID? in
+            let op = update["op"] as? String
+            return op == "ready" || op == "cancelled" ? EventID(update["command_id"]) : nil
+        }) : []
+        for update in updates {
+            guard let key = EventID(update["command_id"]), !completed.contains(key) else { continue }
+            try assemble(update, key: key, at: nanos,
+                         speculate: early && validation != .pending && !terminal.contains(key))
+        }
     }
 
-    private func assemble(_ update: EventObject) throws {
-        guard let key = EventID(update["command_id"]), !completed.contains(key) else { return }
+    private func nextID() -> String {
+        commandCount += 1
+        return "\(runID)-s\(session)-c\(commandCount)"
+    }
+
+    private func retract(_ line: Line?) throws {
+        if let id = line?.id { try send(["type": "assistant_cancelled", "id": id]) }
+    }
+
+    private func assemble(_ update: EventObject, key: EventID, at nanos: UInt64, speculate: Bool) throws {
         let op = update["op"] as? String
         if op == "cancelled" {
-            active.removeValue(forKey: key)
+            try retract(active.removeValue(forKey: key))
             completed.insert(key)
             return
         }
-        if op == "begin" || active[key] == nil { active[key] = [] }
-        if let append = update["append"] as? String, !append.isEmpty { active[key]?.append(append) }
+        if op == "begin" { try retract(active.removeValue(forKey: key)) }
+        let line = active[key] ?? Line()
+        active[key] = line
+        if !early, let append = update["append"] as? String, !append.isEmpty { line.fragments.append(append) }
+        if speculate {
+            if SentenceDraft.accepts(update) { line.draft = SentenceDraft() }
+            if let draft = line.draft {
+                for piece in draft.consume(update, at: nanos) {
+                    let id = line.id ?? nextID()
+                    line.id = id
+                    try send(["type":"assistant_delta", "phase":"provisional", "id":id, "text":piece])
+                }
+            }
+        }
         guard op == "ready" else { return }
-        let fragments = active.removeValue(forKey: key) ?? []
+        active.removeValue(forKey: key)
         guard let command = update["command"] as? EventObject,
               command["type"] as? String == "computer.ink", command["tool"] as? String == "text1",
-              let text = command["text"] as? String else { return }
+              let text = command["text"] as? String else { return try retract(line) }
         completed.insert(key)
-        commandCount += 1
-        let id = "\(runID)-s\(session)-c\(commandCount)"
+        if let draft = line.draft, !text.utf8.starts(with: draft.released.utf8) {
+            try retract(line)
+            line.id = nil  // The corrected text is a new utterance.
+        }
+        let id = line.id ?? nextID()
+        let fragments = line.fragments
         if !fragments.isEmpty, text.utf8.starts(with: fragments.joined().utf8) {
             for fragment in fragments {
                 try send(["type": "assistant_delta", "id": id, "text": fragment])
@@ -324,6 +371,8 @@ final class EventProcessor {
         guard let data = try? JSONSerialization.data(withJSONObject: event, options: .withoutEscapingSlashes) else {
             throw EventFailure("could not encode response")
         }
-        emit(data, event["type"] == "assistant_delta")
+        // Dropping one provisional sentence would make the next one look
+        // like the start of the line and cause the final text to repeat.
+        emit(data, event["type"] == "assistant_delta" && event["phase"] == nil)
     }
 }

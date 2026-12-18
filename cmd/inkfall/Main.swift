@@ -20,10 +20,11 @@ struct Tools {
         return command
     }
 
-    func capture(pid: String, study: Bool = false) -> Process {
+    func capture(pid: String, study: Bool = false, early: Bool = false) -> Process {
         var args = ["--unsafe-live"]
         if !pid.isEmpty { args += ["--pid", pid] }
         if study { args.append("--study-sentences") }
+        if early { args.append("--early-sentences") }
         return helper("InkfallCapture", args)
     }
 
@@ -55,7 +56,7 @@ struct Tools {
             if let directory = engine.directory { print("  Adapter: \(directory.path)") }
             if engine == .say { print("  Voices: say -v '?'") }
             if engine.requiresKey { print("  --voice VOICE_ID  Requires ELEVENLABS_API_KEY") }
-            if engine.supportsChunks { print("  --mode complete|stream") }
+            if engine.supportsChunks { print(engine == .say ? "  --mode complete|stream|early" : "  --mode complete|stream") }
             if engine.supportsBargeIn { print("  --no-barge-in") }
             if engine.supportsDryRun { print("  --dry-run") }
             for option in engine.options {
@@ -134,7 +135,7 @@ enum Inkfall {
                 exit(2)
             }
             if options.pipe || options.study {
-                try execute(tools.capture(pid: options.pid, study: options.study))
+                try execute(tools.capture(pid: options.pid, study: options.study, early: options.mode == "early"))
             }
             if !options.live {
                 let key = ProcessInfo.processInfo.environment["ELEVENLABS_API_KEY"] ?? ""

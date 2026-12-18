@@ -16,6 +16,7 @@ private struct SpeechEvent: Decodable {
     let id: ID
     let text: String?
     let source: String?
+    let phase: String?
 }
 
 // Keep space for completed lines. A rejected sentence remains part of the
@@ -36,44 +37,69 @@ struct SpeechQueue {
     }
 
     private let stream: Bool
+    private let early: Bool
     private let bargeIn: Bool
     private let limit: Int
     private var completed = Set<SpeechEvent.ID>()
     private var partials = [SpeechEvent.ID: Partial]()
-    private(set) var pending = [String]()
+    private var items: [(id: SpeechEvent.ID, text: String)] = []
+    private var playingID: SpeechEvent.ID?
+    var pending: [String] { items.map(\.text) }
     private(set) var droppedChunks = 0
     private(set) var droppedFinals = 0
 
-    init(stream: Bool = false, bargeIn: Bool = true, limit: Int = 128) {
+    init(stream: Bool = false, early: Bool = false, bargeIn: Bool = true, limit: Int = 128) {
         self.stream = stream
+        self.early = early
         self.bargeIn = bargeIn
         self.limit = limit
     }
 
-    // Returns true only for a new request that should stop active playback.
+    // Stop the child only when its own line is retracted or the user interrupts.
     @discardableResult
     mutating func accept(_ line: String) -> Bool {
         guard let event = try? JSONDecoder().decode(SpeechEvent.self, from: Data(line.utf8)) else {
             return false
         }
         if event.type == "request_started" {
-            guard bargeIn, case let .string(id) = event.id, !id.isEmpty,
+            guard case let .string(id) = event.id, !id.isEmpty,
                   event.source == "typed" || event.source == "spoken_summary" else { return false }
+            guard bargeIn || early else { return false }
             completed.formUnion(partials.keys)
             partials.removeAll()
-            pending.removeAll()
+            guard bargeIn else { return false }
+            items.removeAll()
             return true
         }
+        if early && event.type == "assistant_cancelled" && completed.insert(event.id).inserted {
+            partials.removeValue(forKey: event.id)
+            items.removeAll { $0.id == event.id }
+            return playingID == event.id
+        }
         guard let text = event.text, !text.isEmpty, !completed.contains(event.id) else { return false }
-        if event.type == "assistant_delta", stream {
+        if event.type == "assistant_delta", event.phase == "provisional" {
+            // The capture helper has already found a sentence boundary. Don't
+            // split an abbreviation or a quoted sentence a second time.
+            guard early else { return false }
+            var partial = partials[event.id] ?? Partial()
+            guard partial.remainder.isEmpty, items.count < max(1, limit / 2) else {
+                // Defer the entire remaining suffix to the authoritative final.
+                partial.remainder = text
+                partials[event.id] = partial
+                return false
+            }
+            items.append((event.id, text.trimmingCharacters(in: .whitespacesAndNewlines)))
+            partial.queued += text
+            partials[event.id] = partial
+        } else if event.type == "assistant_delta", stream {
             var partial = partials.removeValue(forKey: event.id) ?? Partial()
             partial.remainder += text
             while let sentence = partial.sentence {
-                guard pending.count < max(1, limit / 2) else {
+                guard items.count < max(1, limit / 2) else {
                     droppedChunks += 1
                     break
                 }
-                pending.append(sentence.trimmingCharacters(in: .whitespacesAndNewlines))
+                items.append((event.id, sentence.trimmingCharacters(in: .whitespacesAndNewlines)))
                 partial.queued += sentence
                 partial.remainder.removeSubrange(..<sentence.endIndex)
             }
@@ -81,17 +107,21 @@ struct SpeechQueue {
         } else if event.type == "assistant_response" {
             completed.insert(event.id)
             let prefix = partials.removeValue(forKey: event.id)?.queued ?? ""
-            let unsent = text.hasPrefix(prefix) ? String(text.dropFirst(prefix.count)) : text
+            let unsent = text.utf8.starts(with: prefix.utf8)
+                ? String(decoding: text.utf8.dropFirst(prefix.utf8.count), as: UTF8.self) : text
             let trimmed = unsent.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return false }
-            if pending.count < limit { pending.append(stream ? trimmed : text) }
+            if items.count < limit { items.append((event.id, stream || early ? trimmed : text)) }
             else { droppedFinals += 1 }
         }
         return false
     }
 
     mutating func next() -> String? {
-        pending.isEmpty ? nil : pending.removeFirst()
+        guard !items.isEmpty else { playingID = nil; return nil }
+        let item = items.removeFirst()
+        playingID = item.id
+        return item.text
     }
 }
 
@@ -115,7 +145,7 @@ final class SayStream {
         init(_ message: String) { errorDescription = message }
     }
 
-    init(voice: String? = nil, stream: Bool = false, bargeIn: Bool = true, dryRun: Bool = false,
+    init(voice: String? = nil, stream: Bool = false, early: Bool = false, bargeIn: Bool = true, dryRun: Bool = false,
          executable: URL = URL(fileURLWithPath: "/usr/bin/say"), timeout: TimeInterval = 600,
          completion: @escaping (Result<Int, SpeechError>) -> Void) {
         self.voice = voice
@@ -123,7 +153,7 @@ final class SayStream {
         self.executable = executable
         self.timeout = timeout
         self.completion = completion
-        queue = SpeechQueue(stream: stream, bargeIn: bargeIn)
+        queue = SpeechQueue(stream: stream, early: early, bargeIn: bargeIn)
     }
 
     func accept(_ line: String) {

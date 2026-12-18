@@ -1,9 +1,9 @@
 import Foundation
 
-// This observer never contributes text to the speech stream. It retains only
-// bounded prefixes until the command is resolved or the request changes.
-final class SentenceStudy {
-    private struct Candidate {
+// Shared by the silent study and opt-in early playback. Never infer a line
+// start from a delta alone: it may start in the middle of a word.
+final class SentenceDraft {
+    struct Candidate {
         var bytes: [UInt8] = []
         var observed: UInt64?
         private var hasWord = false
@@ -43,10 +43,68 @@ final class SentenceStudy {
         }
     }
 
+    static let byteLimit = 16 * 1024
+    private var current = Candidate()
+    private(set) var first = Candidate()
+    private(set) var bytes: [UInt8] = []
+    private(set) var released = ""
+    private(set) var sentences = 0
+    private(set) var truncated = false
+    private(set) var invalid = false
+    private(set) var previewBytes = 0
+
+    static func accepts(_ begin: EventObject) -> Bool {
+        guard begin["op"] as? String == "begin",
+              begin["command_type"] as? String == "computer.ink",
+              let preview = begin["preview"] as? EventObject,
+              preview["tool"] as? String == "text1", begin["append"] == nil else { return false }
+        return preview["text"] == nil || preview["text"] is String
+    }
+
+    // Emit only complete sentence pieces. Preserve separating whitespace
+    // on the next piece so their concatenation stays an exact byte prefix.
+    func consume(_ update: EventObject, at nanos: UInt64) -> [String] {
+        guard !invalid, !truncated else { return [] }
+        let fragment: String
+        if update["op"] as? String == "begin" {
+            fragment = (update["preview"] as? EventObject)?["text"] as? String ?? ""
+            previewBytes = fragment.utf8.count
+        } else {
+            guard update["field"] as? String == "text", let append = update["append"] as? String else {
+                invalid = true
+                return []
+            }
+            fragment = append
+        }
+        guard fragment.utf8.count <= Self.byteLimit - bytes.count else {
+            truncated = true
+            return []
+        }
+        bytes.append(contentsOf: fragment.utf8)
+        var pieces: [String] = []
+        for scalar in fragment.unicodeScalars {
+            current.accept(scalar, at: nanos)
+            guard current.observed != nil else { continue }
+            if first.observed == nil { first = current }
+            let sentence = String(decoding: current.bytes, as: UTF8.self)
+            pieces.append(sentence)
+            released += sentence
+            sentences += 1
+            current = Candidate()
+            if scalar.properties.isWhitespace { current.accept(scalar, at: nanos) }
+        }
+        return pieces
+    }
+}
+
+// The study reports only metrics, never the candidate strings.
+final class SentenceStudy {
+    private typealias Candidate = SentenceDraft.Candidate
     private final class Trial {
         let number: Int
         var raw = Candidate()
         var afterColon = Candidate()
+        var preview: SentenceDraft?
         var truncated = false
         private var colon = false
         private var size = 0
@@ -58,7 +116,7 @@ final class SentenceStudy {
             for scalar in fragment.unicodeScalars {
                 if raw.observed != nil && afterColon.observed != nil { break }
                 size += scalar.utf8.count
-                guard size <= 16 * 1024 else { truncated = true; break }
+                guard size <= SentenceDraft.byteLimit else { truncated = true; break }
                 raw.accept(scalar, at: nanos)
                 if colon { afterColon.accept(scalar, at: nanos) }
                 else if scalar == ":" { colon = true }
@@ -116,6 +174,7 @@ final class SentenceStudy {
     private var closed = Set<EventID>()
     private var raw = Metrics()
     private var afterColon = Metrics()
+    private var reconstructed = Metrics()
     private var outcomes: [String: Int] = [:]
     private var request = 0
     private var requests = 0
@@ -126,7 +185,7 @@ final class SentenceStudy {
 
     init(emit: @escaping (Data) -> Void) { self.emit = emit }
 
-    func observe(_ update: EventObject, at nanos: UInt64) {
+    func observe(_ update: EventObject, at nanos: UInt64, confirmed: Bool = true) {
         guard !finished, let id = EventID(update["command_id"]), let op = update["op"] as? String,
               !closed.contains(id) else { return }
         if op == "begin", let previous = active.removeValue(forKey: id) { record(previous, .restarted) }
@@ -145,6 +204,8 @@ final class SentenceStudy {
         }
         guard let trial = active[id] else { return }
         if op == "begin" || op == "delta" {
+            if confirmed && SentenceDraft.accepts(update) { trial.preview = SentenceDraft() }
+            _ = trial.preview?.consume(update, at: nanos)
             if let fragment = update["append"] as? String { trial.append(fragment, at: nanos) }
             return
         }
@@ -162,9 +223,26 @@ final class SentenceStudy {
 
     private func record(_ trial: Trial, _ outcome: Outcome, text: String? = nil, ready: UInt64? = nil) {
         outcomes[outcome.rawValue, default: 0] += 1
-        if trial.truncated { truncated += 1 }
+        let draft = trial.preview
+        let limited = trial.truncated || draft?.truncated == true
+        if limited { truncated += 1 }
+        var result = reconstructed.measure(draft?.first ?? Candidate(), outcome: outcome, text: text, ready: ready)
+        result["eligible"] = draft != nil
+        result["preview_bytes"] = draft?.previewBytes ?? 0
+        result["draft_bytes"] = draft?.bytes.count ?? 0
+        result["sentences"] = draft?.sentences ?? 0
+        result["invalid"] = draft?.invalid ?? false
+        if let text {
+            result["ready_bytes"] = text.utf8.count
+            if let draft, !draft.bytes.isEmpty {
+                result["draft_matches"] = text.utf8.starts(with: draft.bytes)
+                if !draft.released.isEmpty {
+                    result["released_matches"] = text.utf8.starts(with: draft.released.utf8)
+                }
+            }
+        }
         report(["type": "sentence_study_command", "command": trial.number, "request": request,
-                "outcome": outcome.rawValue, "truncated": trial.truncated,
+                "outcome": outcome.rawValue, "truncated": limited, "reconstructed": result,
                 "raw": raw.measure(trial.raw, outcome: outcome, text: text, ready: ready),
                 "after_colon": afterColon.measure(trial.afterColon, outcome: outcome, text: text, ready: ready)])
     }
@@ -194,7 +272,7 @@ final class SentenceStudy {
         endSession()
         report(["type": "sentence_study_summary", "requests": requests, "commands": commands,
                 "outcomes": outcomes, "truncated_commands": truncated, "skipped_updates": skipped,
-                "raw": raw.summary, "after_colon": afterColon.summary])
+                "raw": raw.summary, "after_colon": afterColon.summary, "reconstructed": reconstructed.summary])
     }
 
     private func report(_ metadata: EventObject) {

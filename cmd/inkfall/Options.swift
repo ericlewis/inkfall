@@ -22,6 +22,8 @@ struct Options {
       --tts elevenlabs  Send completed lines to ElevenLabs using ELEVENLABS_API_KEY.
       --voice NAME      Mac voice name, local voice ID or ElevenLabs voice ID.
       --mode MODE       complete (default) or stream if supported.
+      --mode early      Experimental sentences before confirmation (say or --pipe).
+                        A draft may change after speech starts.
       --no-barge-in     Finish current and queued speech when a new request arrives.
       --dry-run         Skip playback and API calls. Voca still synthesizes locally.
                         --unsafe-live still attaches.
@@ -109,11 +111,11 @@ struct Options {
         }
 
         if options.mode.isEmpty { options.mode = "complete" }
-        guard options.mode == "complete" || options.mode == "stream" else {
-            throw Failure("Choose --mode complete or --mode stream.")
+        guard ["complete", "stream", "early"].contains(options.mode) else {
+            throw Failure("Choose --mode complete, stream or early.")
         }
         if tts == "none" {
-            guard options.live, options.mode == "complete", voice.isEmpty,
+            guard options.live, options.mode != "stream", voice.isEmpty,
                   model == nil, speed == nil, settings.isEmpty, !options.dryRun, options.bargeIn else {
                 throw Failure("Use --pipe with --unsafe-live and no speech options.")
             }
@@ -122,6 +124,9 @@ struct Options {
         }
         guard let engine = SpeechEngine.named(tts.isEmpty ? "say" : tts) else {
             throw Failure("Unknown speech engine. Run --list-engines.")
+        }
+        if options.mode == "early" && engine != .say {
+            throw Failure("Early sentences require the macOS say player or --pipe.")
         }
         if options.mode == "stream" && !engine.supportsChunks {
             throw Failure("\(engine.name) does not support --mode stream.")

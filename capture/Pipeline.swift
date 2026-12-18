@@ -5,6 +5,7 @@ struct CaptureOptions {
     var schema = false
     var trace = false
     var study = false
+    var early = false
     var marker: String?
 }
 
@@ -56,7 +57,7 @@ final class Pipeline {
         self.stderr = stderr
         decode = Lane("decode", limit: limit)
         processor = EventProcessor(diagnose: options.diagnose, schema: options.schema,
-                                   marker: options.marker, trace: options.trace, study: options.study,
+                                   marker: options.marker, trace: options.trace, study: options.study, early: options.early,
                                    emit: { [weak self] in self?.emit($0, delta: $1) },
                                    log: { [weak self] in self?.log($0) })
     }

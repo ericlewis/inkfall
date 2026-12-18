@@ -174,6 +174,8 @@ private func checkLauncher(_ root: URL) throws {
         ["--stdin", "--mode"], ["--stdin", "--voice", "--dry-run"],
         ["--unsafe-live", "--mode", "other"], ["--unsafe-live", "--tts", "other"],
         ["--unsafe-live", "--tts", "none", "--mode", "stream"],
+        ["--unsafe-live", "--tts", "voca", "--mode", "early"],
+        ["--unsafe-live", "--tts", "elevenlabs", "--mode", "early", "--dry-run"],
         ["--unsafe-live", "--pipe", "--tts", "say"], ["--stdin", "--tts", "say", "--tts", "say"],
         ["--stdin", "--unsafe-live"], ["--stdin", "--pipe"], ["--stdin", "--pid", "5"],
         ["--stdin", "--barge-in"], ["--unsafe-live", "--pipe", "--no-barge-in"],
@@ -248,6 +250,11 @@ private func checkLauncher(_ root: URL) throws {
     precondition(offline.calls.count == 1)
     offline.calls[0].check("InkfallCapture", discover)
     let study = ["--unsafe-live", "--pid", "42", "--study-sentences"]
+    let early = try run(["--unsafe-live", "--mode", "early", "--dry-run"])
+    early.calls[0].check("InkfallCapture", ["--unsafe-live", "--early-sentences"])
+    early.calls[1].check("SaySpeaker", ["--mode", "early", "--dry-run"], demo)
+    let earlyPipe = try run(["--unsafe-live", "--mode", "early", "--pipe"])
+    earlyPipe.calls[0].check("InkfallCapture", ["--unsafe-live", "--early-sentences"])
     let metrics = try run(study, env: key)
     precondition(metrics.calls.count == 1)
     metrics.calls[0].check("InkfallCapture", study)

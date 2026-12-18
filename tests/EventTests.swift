@@ -40,12 +40,12 @@ private final class Fixture {
     var logs: [String] = []
     private(set) var processor: EventProcessor!
 
-    init(trace: Bool = false, diagnose: Bool = false, schema: Bool = false, marker: String? = nil) {
-        processor = EventProcessor(diagnose: diagnose, schema: schema, marker: marker, trace: trace, emit: {
+    init(trace: Bool = false, diagnose: Bool = false, schema: Bool = false, marker: String? = nil, early: Bool = false) {
+        processor = EventProcessor(diagnose: diagnose, schema: schema, marker: marker, trace: trace, early: early, emit: {
             [unowned self] data, droppable in
             precondition(!data.contains(10))
             let event = try! JSONDecoder().decode([String: String].self, from: data)
-            precondition(droppable == (event["type"] == "assistant_delta"))
+            precondition(droppable == (event["type"] == "assistant_delta" && event["phase"] == nil))
             output.append(event)
         }, log: { [unowned self] line in
             precondition(!line.contains("\n"))
@@ -168,6 +168,65 @@ private func responses() throws {
     precondition(other.output[0]["id"] != first)
     try other.raw(#"{"type":"computer.commands","updates":[{"command_id":"a","op":"ready","command":{"type":"computer.ink","tool":"text1","text":"\ud83c\udf0e\n\"hello\""}}]}"#)
     precondition(other.output.last?["text"] == "🌎\n\"hello\"")
+}
+
+private func earlySentences() throws {
+    func preview(_ text: String, tool: String = "text1") -> Object {
+        var update = begin("a")
+        update["preview"] = ["text": text, "tool": tool, "type": "computer.ink"]
+        return update
+    }
+    func append(_ text: String, field: String = "text") -> Object {
+        ["op": "delta", "command_id": "a", "field": field, "append": text]
+    }
+    let f = Fixture(early: true)
+    try f.feed(batch(preview("Unconfirmed. More")))
+    precondition(f.output.isEmpty)
+    try f.feed(["type": "session.created"])
+    try f.feed(memory([task(1)]))
+    try f.feed(batch(preview("The parcel scre")))
+    try f.feed(batch(append("amed. First. The ticket cost 3.")))
+    precondition(f.output.compactMap { $0["text"] } == ["The parcel screamed.", " First."])
+    try f.feed(batch(append("14 dollars. Next")))
+    precondition(f.output.last?["text"] == " The ticket cost 3.14 dollars.")
+    let line = "The parcel screamed. First. The ticket cost 3.14 dollars. Next stop."
+    try f.feed(batch(ready("a", line), ready("a", line)))
+    precondition(f.output.count == 5 && f.output.last?["text"] == line)
+    precondition(Set(f.output.dropFirst().compactMap { $0["id"] }).count == 1)
+    precondition(f.output[1]["phase"] == "provisional")
+
+    let corrected = Fixture(early: true)
+    try corrected.feed(memory([task(1)]))
+    try corrected.feed(batch(preview("First. More")))
+    try corrected.feed(batch(ready("a", "Changed.")))
+    precondition(corrected.output.map { $0["type"]! } ==
+        ["request_started", "assistant_delta", "assistant_cancelled", "assistant_response"])
+    precondition(corrected.output[1]["id"] == corrected.output[2]["id"])
+    precondition(corrected.output[3]["id"] != corrected.output[2]["id"])
+
+    let guarded = Fixture(early: true)
+    try guarded.feed(memory([task(1)]))
+    try guarded.feed(batch(preview("Skip. Me", tool: "shape"), append("Extra. Words")))
+    try guarded.feed(batch(preview("Ignore"), append(" this. Draft", field: "color")))
+    try rejected { try guarded.feed(batch(preview("Secret. Draft"), ["op":"bad","command_id":"b"])) }
+    precondition(guarded.output.count == 1)
+    try guarded.feed(batch(preview("Same. Packet"), ready("a", "Same. Packet")))
+    precondition(guarded.output.count == 2 && guarded.output.last?["type"] == "assistant_response")
+    let stop = Fixture(early: true)
+    try stop.feed(memory([task(1)]))
+    try stop.feed(batch(preview("Cancel. Me")))
+    try stop.feed(batch(["op":"cancelled", "command_id":"a"], ready("a","Late")))
+    precondition(stop.output.last?["type"] == "assistant_cancelled" && stop.output.count == 3)
+    let interrupt = Fixture(early: true)
+    try interrupt.feed(memory([task(1)]))
+    try interrupt.feed(batch(preview("Old. Data")))
+    try interrupt.feed(memory([task(2)]))
+    try interrupt.feed(batch(ready("a", "Old. Data"), ready("b","New")))
+    precondition(interrupt.output.compactMap { $0["text"] } == ["Old.", "New"])
+    let normal = Fixture()
+    try normal.feed(memory([task(1)]))
+    try normal.feed(batch(preview("Draft. More"), append(" material. ")))
+    precondition(normal.output.count == 1)
 }
 
 private func boundaries() throws {
@@ -294,6 +353,7 @@ struct EventTests {
         try validation()
         try concurrentDeadlineCheck()
         try responses()
+        try earlySentences()
         try boundaries()
         try commandTraces()
         try requestTraces()

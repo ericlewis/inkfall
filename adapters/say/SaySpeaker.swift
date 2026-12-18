@@ -15,6 +15,7 @@ struct SaySpeaker {
         var args = CommandLine.arguments.dropFirst()
         var voice: String?
         var stream = false
+        var early = false
         var bargeIn = true
         var dryRun = false
         while let flag = args.popFirst() {
@@ -25,21 +26,22 @@ struct SaySpeaker {
                 }
                 voice = name
             case "--mode":
-                guard let value = args.popFirst(), ["complete", "stream"].contains(value) else {
-                    usageError("--mode requires complete or stream.")
+                guard let value = args.popFirst(), ["complete", "stream", "early"].contains(value) else {
+                    usageError("--mode requires complete, stream or early.")
                 }
                 stream = value == "stream"
+                early = value == "early"
             case "--no-barge-in": bargeIn = false
             case "--dry-run": dryRun = true
             case "-h", "--help":
-                print("Usage: SaySpeaker [--voice NAME] [--mode complete|stream] [--no-barge-in] [--dry-run]")
+                print("Usage: SaySpeaker [--voice NAME] [--mode complete|stream|early] [--no-barge-in] [--dry-run]")
                 print("  --no-barge-in  Finish current and queued speech when a new Skydive request arrives.")
                 return
             default: usageError("Unknown option. Use --help for usage.")
             }
         }
 
-        let speaker = SayStream(voice: voice, stream: stream, bargeIn: bargeIn, dryRun: dryRun) { result in
+        let speaker = SayStream(voice: voice, stream: stream, early: early, bargeIn: bargeIn, dryRun: dryRun) { result in
             switch result {
             case .success(let count):
                 if dryRun { fputs("accepted \(count) utterance\(count == 1 ? "" : "s")\n", stderr) }

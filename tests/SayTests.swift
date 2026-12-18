@@ -69,6 +69,27 @@ private func checkQueue() {
                                        ["Old sentence.", "Remaining words.", "New answer."]))
     }
 
+    var early = SpeechQueue(early: true)
+    let provisional = #"{"type":"assistant_delta","phase":"provisional","id":"draft","text":"Dr. Vale arrived."}"#
+    let cancel = #"{"type":"assistant_cancelled","id":"draft"}"#
+    early.accept(provisional)
+    precondition(early.pending == ["Dr. Vale arrived."])
+    early.accept(response("Dr. Vale arrived. Next stop.", id: "draft"))
+    precondition(early.pending == ["Dr. Vale arrived.", "Next stop."])
+    var retract = SpeechQueue(early: true)
+    retract.accept(provisional)
+    precondition(retract.next() == "Dr. Vale arrived.")
+    retract.accept(response("Keep this.", id: "other"))
+    precondition(retract.accept(cancel) && retract.pending == ["Keep this."])
+    var oldMode = SpeechQueue(stream: true)
+    oldMode.accept(provisional)
+    precondition(oldMode.pending.isEmpty)
+    var crowded = SpeechQueue(early: true, limit: 2)
+    crowded.accept(provisional)
+    crowded.accept(#"{"type":"assistant_delta","phase":"provisional","id":"draft","text":" More."}"#)
+    crowded.accept(response("Dr. Vale arrived. More. End.", id: "draft"))
+    precondition(crowded.pending == ["Dr. Vale arrived.", "More. End."])
+
     var bounded = SpeechQueue(stream: true, limit: 2)
     bounded.accept(response("One. ", delta: true))
     bounded.accept(response("Two. ", delta: true))

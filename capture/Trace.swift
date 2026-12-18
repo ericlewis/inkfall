@@ -97,7 +97,7 @@ final class EventTrace {
         let idToken = token(id)
         let op = update["op"] as? String
         let command = update["command"] as? EventObject
-        let preview = update["inkPreview"] as? EventObject
+        let preview = (update["preview"] ?? update["inkPreview"]) as? EventObject
         let append = update["append"] as? String
         let text = op == "ready" ? command?["text"] as? String : nil
         let commandType = eventName(update["command_type"]) ?? eventName(command?["type"])

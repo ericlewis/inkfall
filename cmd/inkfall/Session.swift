@@ -100,7 +100,7 @@ final class Session {
     }
 
     private func startCapture(_ pipe: Pipe) throws {
-        let process = tools.capture(pid: options.pid)
+        let process = tools.capture(pid: options.pid, early: options.mode == "early")
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         if options.service {

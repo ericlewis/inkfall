@@ -121,6 +121,22 @@ private func interruptions() {
     }
 }
 
+private func reconstructed() {
+    let run = TrialRun()
+    run.study.requestStarted()
+    run.study.observe(["command_id":"sample", "op":"begin", "command_type":"computer.ink",
+                       "preview":["tool":"text1","text":"The bell ra"]], at: 10_000_000)
+    run.study.observe(["command_id":"sample", "op":"delta", "field":"text","append":"ng. Then "], at: 28_000_000)
+    run.study.observe(["command_id":"sample", "op":"ready",
+                       "command":["type":"computer.ink","tool":"text1","text":"The bell rang. Then silence."]], at: 56_000_000)
+    let row = run.result(0, "reconstructed")
+    precondition(row["lead_ms"] as? Double == 28 && row["matches"] as? Bool == true)
+    precondition(row["draft_matches"] as? Bool == true && row["released_matches"] as? Bool == true)
+    precondition(run.result(0)["matches"] as? Bool == false)
+    run.study.finish()
+    precondition(run.result(1, "reconstructed")["early_matches"] as? Int == 1)
+}
+
 private func limits() {
     let run = TrialRun()
     run.delta(String(repeating: "Ω", count: 8192) + ". ", 0)
@@ -142,6 +158,7 @@ struct SentenceStudyTests {
         latencyAndAgreement()
         punctuationAndBytes()
         interruptions()
+        reconstructed()
         limits()
         print("Sentence study tests passed")
     }
