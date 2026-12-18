@@ -1,0 +1,41 @@
+import Foundation
+
+struct LocalVoice: Identifiable, Hashable {
+    let name: String
+    let locale: String
+    var id: String { name }
+
+    static func installed() -> [LocalVoice] {
+        let say = Process()
+        say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+        say.arguments = ["-v", "?"]
+        say.environment = [:]
+        say.standardInput = FileHandle.nullDevice
+        say.standardError = FileHandle.nullDevice
+        let output = Pipe()
+        say.standardOutput = output
+        do {
+            try say.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            say.waitUntilExit()
+            guard say.terminationStatus == 0 else { return [] }
+            return parse(String(decoding: data, as: UTF8.self))
+        } catch {
+            return []
+        }
+    }
+
+    static func parse(_ listing: String) -> [LocalVoice] {
+        // The locale before the sample marks the end of the full name accepted by say -v.
+        let row = #/^\s*([^#]*?\S)\s+([a-zA-Z]{2,3}(?:[_-][a-zA-Z0-9]{2,8})+)\s*#/#
+        var names = Set<String>()
+        var voices = [LocalVoice]()
+        for line in listing.split(whereSeparator: \.isNewline) {
+            guard let match = line.firstMatch(of: row) else { continue }
+            let name = String(match.1)
+            guard names.insert(name).inserted else { continue }
+            voices.append(LocalVoice(name: name, locale: String(match.2)))
+        }
+        return voices.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+}
