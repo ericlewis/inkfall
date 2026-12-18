@@ -58,6 +58,7 @@ models in the signed app.
 | Capture and validated events | [Debugger](capture/Debugger.swift) and [validator](capture/Events.swift) | [Debugger fixtures](tests/DebuggerTests.swift) and [events](tests/EventTests.swift) |
 | Stall recovery | [Watchdog](watchdog/StallWatch.swift) | [Recovery](tests/WatchdogTests.swift) |
 | Playback or cancellation | [macOS](adapters/say/SayStream.swift) and [ElevenLabs](adapters/elevenlabs/ElevenLabsStream.swift) | [Interruptions](tests/SayTests.swift) and [streaming](tests/ElevenLabsTests.swift) |
+| ElevenLabs voice search | [Picker](menu/ElevenLabsPicker.swift) and [voice list](menu/ElevenLabsVoices.swift) | [Offline responses](tests/ElevenLabsVoicesTests.swift) |
 | Voca models, voices and speed | [Engine catalog](shared/SpeechEngine.swift) and [Voca stream](adapters/voca/VocaStream.swift) | [Stream tests](adapters/voca/tests/StreamTests.swift) and [model checks](adapters/voca/test.sh) |
 
 For a new voice, start with the [adapter guide](docs/adapters.md).

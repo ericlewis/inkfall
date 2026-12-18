@@ -3,8 +3,6 @@ import SwiftUI
 struct InkfallMenu: View {
     @ObservedObject var model: MenuModel
     @State private var editCloud = false
-    @State private var voiceID = ""
-    @State private var key = ""
     @State private var folderError = false
 
     var body: some View {
@@ -18,17 +16,37 @@ struct InkfallMenu: View {
                     .padding(.bottom, 12)
             }
             Divider()
-            row("speaker.wave.2", "Voice", model.selectedEngine) {
-                voices
+            if editCloud {
+                ElevenLabsPicker(model: model) { editCloud = false }
+                    .padding(.vertical, 14)
+            } else {
+                settings
             }
-            if editCloud { cloudForm.padding(.leading, 36).padding(.bottom, 14) }
+            Divider()
+            footer.padding(.vertical, 14)
+        }
+        .toggleStyle(.switch)
+        .padding(.horizontal, 18)
+        .frame(width: 354)
+        .onAppear { model.refreshAdapters() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            model.refreshAdapters()
+        }
+        .alert("Couldn’t open the adapters folder.", isPresented: $folderError) { Button("OK") {} }
+    }
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            row("speaker.wave.2", "Voice", model.selectedEngine) { voices }
             if let range = model.selection.engine.speedRange {
                 Divider().padding(.leading, 36)
                 row("speedometer", "Speed", "Speaking rate") { ratePicker(range) }
             }
             if !model.selection.engine.options.isEmpty || model.selection.engine.supportsChunks {
                 Divider().padding(.leading, 36)
-                row("slider.horizontal.3", "Options", model.selectedEngine) { adapterOptions }
+                let detail = model.selection.engine.supportsChunks
+                    ? (model.mode == "stream" ? "Stream chunks" : "Whole lines") : "Adapter settings"
+                row("slider.horizontal.3", "Options", detail) { adapterOptions }
             }
             Divider().padding(.leading, 36)
             let barge = model.selection.engine.supportsBargeIn
@@ -49,30 +67,23 @@ struct InkfallMenu: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 14)
             }
-            Divider()
-            HStack {
-                Button { model.stopSpeaking() } label: {
-                    Label("Stop Speaking", systemImage: "stop.fill")
-                }
-                .disabled(!model.ready || model.muted)
-                .help("Silence this reply until the next request.")
-                Spacer()
-                Button("Quit Inkfall") {
-                    model.disconnect()
-                    NSApp.terminate(nil)
-                }
-                .keyboardShortcut("q")
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            Button { model.stopSpeaking() } label: {
+                Label("Stop Speaking", systemImage: "stop.fill")
             }
-            .padding(.vertical, 14)
+            .disabled(!model.ready || model.muted)
+            .help("Silence this reply until the next request.")
+            Spacer()
+            Button("Quit Inkfall") {
+                model.disconnect()
+                NSApp.terminate(nil)
+            }
+            .keyboardShortcut("q")
         }
-        .toggleStyle(.switch)
-        .padding(.horizontal, 18)
-        .frame(width: 354)
-        .onAppear { model.refreshAdapters() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            model.refreshAdapters()
-        }
-        .alert("Couldn’t open the adapters folder.", isPresented: $folderError) { Button("OK") {} }
     }
 
     private func row<Control: View>(_ icon: String, _ title: String, _ detail: String,
@@ -93,7 +104,8 @@ struct InkfallMenu: View {
                     Text(detail).foregroundStyle(.secondary).font(.caption)
                 }
             }
-            .fixedSize()
+            .lineLimit(1)
+            .truncationMode(.tail)
             Spacer(minLength: 0)
             control()
         }
@@ -145,8 +157,6 @@ struct InkfallMenu: View {
     private func select(_ engine: SpeechEngine, modelID: String?, voice: String) {
         let speed = model.selection.engine == engine ? model.selection.speed : nil
         model.useModel(engine, model: modelID, voice: voice, speed: speed)
-        editCloud = false
-        key = ""
     }
 
     @ViewBuilder private func voiceChoices(_ engine: SpeechEngine, modelID: String?) -> some View {
@@ -254,29 +264,6 @@ struct InkfallMenu: View {
 
     private func selectLocal(_ voice: String) {
         model.localVoice = voice
-        editCloud = false
-        key = ""
     }
 
-    private var cloudForm: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("ElevenLabs voice ID", text: $voiceID)
-            SecureField("API key", text: $key)
-            Text("ElevenLabs receives each line for speech. Charges may apply. The key stays in memory only.")
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button("Cancel") { key = ""; editCloud = false }
-                Button("Use ElevenLabs") {
-                    model.useElevenLabs(voice: voiceID, key: key)
-                    if model.cloud && model.error == nil { key = ""; editCloud = false }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(voiceID.isEmpty || key.isEmpty)
-            }
-        }
-        .textFieldStyle(.roundedBorder)
-        .controlSize(.regular)
-    }
 }

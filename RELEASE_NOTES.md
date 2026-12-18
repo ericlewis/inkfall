@@ -5,6 +5,9 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 
 ## What it does
 
+- Adds a searchable ElevenLabs voice list in the menu. Load it with your
+  session key, search locally, and select a voice by name. Manual ID
+  entry is available for keys without permission to list voices.
 - Discovers [drop-in players](docs/adapters.md#install-a-drop-in-adapter)
   from `adapter.json` and a sibling `speak` executable. The menu refreshes
   when opened. Use `--adapter-dir` to find the folder, `--list-engines --json`
@@ -48,6 +51,9 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 
 ## Validation
 
+- Simulated ElevenLabs voice listings cover pagination, filtering,
+  duplicates, cancellation, access errors and redirect refusal. Live
+  playback tests below used a voice ID and did not exercise account lookup.
 - Offline tests use disposable adapters to verify manifest validation,
   discovery without execution, option forwarding, installation and removal
   while the menu is running, and separation of adapter output from menu status.

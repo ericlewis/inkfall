@@ -50,8 +50,10 @@ struct MenuTests {
         model.bargeIn = false
         model.useElevenLabs(voice: "bad/id", key: "test-only")
         precondition(!model.cloud && model.error != nil)
-        model.useElevenLabs(voice: "example-id", key: "test-only")
-        precondition(model.cloud && model.error == nil)
+        model.useElevenLabs(voice: "example-id", key: "test-only", name: "Cedar")
+        precondition(model.cloud && model.error == nil && model.selectedVoice == "Cedar")
+        model.useElevenLabs(voice: "replacement", key: "", name: "Fern")
+        precondition(model.selectedVoice == "Fern" && model.selection.voice == "replacement")
         let defaults = UserDefaults.standard.values
         precondition(Set(defaults.keys) == ["autoConnect", "localVoice", "bargeIn"])
         precondition(model.localEngines.map(\.id) == ["voca"])
@@ -177,6 +179,8 @@ struct MenuTests {
         var cloud = uninterrupted
         cloud["voice"] = "example-id"
         cloud["tts"] = "elevenlabs"
+        var replacement = cloud
+        replacement["voice"] = "replacement"
         var vocaCommand = uninterrupted
         vocaCommand["tts"] = "voca"
         vocaCommand["model"] = "micro"
@@ -188,7 +192,7 @@ struct MenuTests {
         radio["settings"] = ["room": "large"]
         var smallRoom = radio
         smallRoom["settings"] = ["room": "small"]
-        let commands = [initial, local, uninterrupted, cloud, vocaCommand, radio, smallRoom, uninterrupted,
+        let commands = [initial, local, uninterrupted, cloud, replacement, vocaCommand, radio, smallRoom, uninterrupted,
                         ["type": "stop_speaking"]]
         precondition(NSArray(array: events[1...commands.count].map { $0[1] }).isEqual(to: commands))
         precondition(NSArray(array: events[events.count - 2]).isEqual(to: [51, vocaCommand]))

@@ -9,6 +9,7 @@ final class MenuModel: ObservableObject {
     @Published private var phase = Phase.idle
     @Published private(set) var selection: SpeechSelection
     private var apiKey: String?
+    private var cloudVoiceName: String?
     @Published private(set) var localEngines: [SpeechEngine]
     @Published private(set) var mode = "complete"
     private let bundledModels: [SpeechEngine]
@@ -46,6 +47,7 @@ final class MenuModel: ObservableObject {
         return engine.models.first { $0.id == selection.model }?.name ?? engine.name
     }
     var selectedVoice: String {
+        if cloud, let cloudVoiceName { return cloudVoiceName }
         if selection.voice.isEmpty { return selection.engine == .say ? "System Default" : selection.engine.name }
         return selection.engine.voices.first { $0.id == selection.voice }?.name ?? selection.voice
     }
@@ -149,9 +151,18 @@ final class MenuModel: ObservableObject {
         session?.send(["type": "stop_speaking"])
     }
 
-    func useElevenLabs(voice: String, key: String) {
+    private func effectiveKey(_ entered: String) -> String {
+        let value = entered.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty && cloud ? apiKey ?? "" : value
+    }
+
+    func fetchVoices(key: String) async throws -> [ElevenLabsVoice] {
+        try await ElevenLabsVoices.fetch(key: effectiveKey(key))
+    }
+
+    func useElevenLabs(voice: String, key: String, name: String? = nil) {
         let voice = voice.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = effectiveKey(key)
         guard let choice = SpeechEngine.elevenLabs.select(voice: voice),
               !key.isEmpty, key.utf8.count <= 4096, key.rangeOfCharacter(from: .controlCharacters) == nil else {
             error = "Enter a valid ElevenLabs voice ID and API key."
@@ -159,6 +170,7 @@ final class MenuModel: ObservableObject {
         }
         error = nil
         if selection.engine != choice.engine { mode = "complete" }
+        cloudVoiceName = name
         selection = choice
         apiKey = key
         configure()
@@ -170,6 +182,7 @@ final class MenuModel: ObservableObject {
         if selection.engine != choice.engine { mode = "complete" }
         selection = choice
         apiKey = nil
+        cloudVoiceName = nil
         if UserDefaults.standard.object(forKey: "localModel") != nil {
             UserDefaults.standard.set([String: Any](), forKey: "localModel")
         }
@@ -187,6 +200,7 @@ final class MenuModel: ObservableObject {
         }
         error = nil
         apiKey = nil
+        cloudVoiceName = nil
         if !same { mode = "complete" }
         selection = choice
         // Installing a program must not opt the user into running it at login.

@@ -146,9 +146,17 @@ opening Skydive or playing audio, [try a sample line](docs/adapters.md#try-a-lin
 
 ### ElevenLabs
 
-Choose **Voice → ElevenLabs…**, enter a voice ID and API key, and click
-**Use ElevenLabs**. The app keeps the key in memory for this session.
-The next time you open Inkfall, it starts with a local voice.
+1. Choose **Voice → ElevenLabs…**, enter your API key and click **Load Voices**.
+2. Search by name, language, accent or ID. Select a voice and click
+   **Use ElevenLabs**. The menu shows its name.
+3. To switch, choose **Voice → Change ElevenLabs Voice…** and click
+   **Load Voices** again. Leave the key field blank to reuse the current key.
+
+The [voice list](https://elevenlabs.io/docs/api-reference/voices/search)
+comes from your ElevenLabs account. Inkfall searches it locally. If your key
+can synthesize speech but can’t list voices, choose **Enter ID manually**.
+Switching to a local player or quitting clears the active key. The CLI still
+accepts a voice ID through `--voice` or `ELEVENLABS_VOICE_ID`.
 
 The adapter streams audio from `eleven_flash_v2_5`. In an
 [end-to-end test](RELEASE_NOTES.md#validation), a spoken follow-up in Skydive

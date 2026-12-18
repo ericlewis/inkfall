@@ -38,7 +38,9 @@ copies of the Skydive binaries.
   receives reply text. Only install trusted programs. The reduced process
   environment does not sandbox them or restrict network access.
 - **Credentials.** The menu keeps the ElevenLabs key in memory for the
-  session. The CLI reads it from `ELEVENLABS_API_KEY`. Keep it out of
+  session. **Load Voices** sends the key to ElevenLabs to retrieve the
+  account’s voice list. The lookup sends no reply text or search terms.
+  The CLI reads the key from `ELEVENLABS_API_KEY`. Keep it out of
   command arguments, example files and reports. If a key leaks, revoke
   it with the provider.
 

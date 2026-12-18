@@ -42,7 +42,7 @@ test-debugger: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 test-livekit: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 	@$(BUILD)/DebuggerTests livekit
 
-TESTS = AdapterTests DiscoveryTests EventTests LauncherTests SayTests ElevenLabsTests VoiceTests MonitorTests MenuTests WatchdogTests
+TESTS = AdapterTests DiscoveryTests EventTests LauncherTests SayTests ElevenLabsTests ElevenLabsVoicesTests VoiceTests MonitorTests MenuTests WatchdogTests
 TEST_BINS = $(addprefix $(BUILD)/,$(TESTS))
 $(TEST_BINS): $(BUILD)/%: tests/%.swift Makefile
 	$(call compile,-warnings-as-errors)
@@ -52,7 +52,8 @@ $(BUILD)/EventTests: capture/Events.swift capture/Trace.swift
 $(BUILD)/SayTests: adapters/say/SayStream.swift
 $(BUILD)/VoiceTests: menu/LocalVoice.swift
 $(BUILD)/MonitorTests: menu/SkydiveMonitor.swift
-$(BUILD)/MenuTests: menu/MenuModel.swift $(ENGINES)
+$(BUILD)/ElevenLabsVoicesTests: menu/ElevenLabsVoices.swift
+$(BUILD)/MenuTests: menu/MenuModel.swift menu/ElevenLabsVoices.swift $(ENGINES)
 $(BUILD)/WatchdogTests: watchdog/StallWatch.swift
 $(BUILD)/MockElevenLabs: tests/mock_elevenlabs.swift adapters/elevenlabs/ElevenLabsStream.swift Makefile
 	$(call compile,-warnings-as-errors)
