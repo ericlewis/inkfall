@@ -23,12 +23,14 @@ running Skydive session are required.
 To speak complete replies using the local macOS voice:
 
 ```sh
-set -o pipefail
-/usr/bin/python3 skydivemon.py --unsafe-live | /usr/bin/python3 speak.py --mode complete
+./run.sh --unsafe-live --mode complete
 ```
 
-Select `--mode stream` to speak sentence-sized chunks. The source also emits
-`assistant_delta` lines for verified `updates[].append` fragments, keyed to
+The launcher also accepts `--mode stream`, `--voice NAME`, `--pid PID`, and
+`--dry-run`. The dry run still attaches to Skydive; it counts utterances
+without playing audio. Select `--mode stream` to speak sentence-sized chunks.
+The source also emits `assistant_delta` lines for verified
+`updates[].append` fragments, keyed to
 the same response ID. Skydive's early command preview did not expose the
 `text1` tool in the observed reply, so the bridge currently buffers fragments
 until the final `ready` command confirms them. Stream mode may start speaking
@@ -50,6 +52,7 @@ Run the isolated validation with:
 ```sh
 /usr/bin/python3 tests/test_mock.py
 /usr/bin/python3 tests/test_responses.py
+/usr/bin/python3 tests/test_run.py
 ```
 
 This uses a debugger software breakpoint on Skydive's WebRTC receive thread.
