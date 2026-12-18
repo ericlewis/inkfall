@@ -137,9 +137,9 @@ Skydive draws each reply with the same tools it uses to annotate your screen.
 One of them, `text1`, draws a line of text. That’s why Inkfall can read the
 words before they become pixels, and why it sometimes reads a label too.
 
-[The capture code](inkfall.py) reads incoming WebRTC messages at
-`TransceiverPeer.dataChannel:didReceiveMessageWithBuffer:`. It looks for an
-entry like this in the `updates` array of a `computer.commands` event.
+[Inkfall](inkfall.py) reads a WebRTC message when Skydive asks LiveKit for
+the contents of an incoming data buffer. It looks for an entry like this
+in the `updates` array of a `computer.commands` event.
 
 ```json
 {
@@ -155,20 +155,50 @@ entry like this in the `updates` array of a `computer.commands` event.
 
 Inkfall sends `command.text` to the adapter. It keeps no reply log by default.
 
-At a breakpoint, Inkfall copies at most 256 KiB of event bytes and resumes
-Skydive before parsing JSON or writing to an adapter. A bounded, ordered
-worker handles parsing and output. Raw-queue overflow or a failed drain makes
-capture exit nonzero; malformed or unrelated packets can be ignored. The
-watchdog confirms it is armed before LLDB attaches and exits when the tap ends.
+[Discovery](discovery.py) runs before LLDB attaches. It uses Xcode’s
+`dyld_info` and the arm64 instructions in the two binaries to locate the
+receive path’s call to `data` and the final dispatch inside
+`-[LKRTCDataBuffer data]`. If either site is missing or ambiguous, Inkfall
+stops before attaching.
+
+At the getter breakpoint, Inkfall checks the return address against the
+receive path before reading any bytes. LiveKit has already prepared the
+pointer and length for `+[NSData dataWithBytes:length:]`. Inkfall copies
+up to 256 KiB in one read and resumes Skydive. It skips oversized messages
+and other callers. An ordered worker parses the JSON after resume. If its
+queue overflows or fails to drain, capture exits with an error.
 
 <details>
 <summary><strong>Why only one Skydive build?</strong></summary>
 
-An app update can move the breakpoint or change the buffer layout. Before
+An update can move the two addresses or change how the getter works. Before
 attaching, Inkfall checks the build, Skydive commit
 `9e02b9abfd07fe04508ab8e1376fb203496cfede`, and SHA-256 hashes of both
-Skydive and LiveKitWebRTC. It checks the loaded image UUIDs before setting
-the breakpoint. Selecting a PID still runs all of these checks.
+Skydive and LiveKitWebRTC. It verifies the paths and UUIDs of both loaded
+images and accounts for their independent address slides. Selecting a PID
+still runs all these checks.
+
+You can check an installed bundle offline without launching it.
+
+```sh
+/usr/bin/python3 inkfall.py --discover /Applications/ChatGPT.app/Contents/Resources/Skydive.app
+```
+
+The report includes both candidate offsets and binary fingerprints.
+`matches_live_pins: false` means that the build still needs validation
+before it can be used for live capture. Discovery never enables a new build.
+
+</details>
+
+<details>
+<summary><strong>Can Inkfall use Connection Log instead?</strong></summary>
+
+The Connection Log window exposes formatted `text1` commands through
+Accessibility, even when the drawing itself has no accessible text.
+Minimizing the window emptied the accessible list in our test. We found no
+equivalent reply stream in macOS unified logs. Skydive has a separate JSONL
+writer for saved task recordings, which also capture a movie. Inkfall reads
+the messages upstream and requires neither an open log window nor recording.
 
 </details>
 
@@ -199,20 +229,27 @@ The marker itself is visible in process arguments.
 The ElevenLabs tests simulate streamed audio, interruptions, and service
 errors. Live ElevenLabs playback remains unverified.
 
-The second command exercises LLDB against a small test process. An early
-prototype froze Skydive. In a live trial with the revised loop, the captured
-text matched the on-screen reply, the local dry run counted one utterance,
+The second command exercises LLDB against a small test process. To check
+caller filtering and message size limits using the installed LiveKit
+framework, run `/usr/bin/python3 tests/test_getter_integration.py`. Both
+tests attach only to their own synthetic processes.
+
+An early prototype froze Skydive. In a live trial with the revised loop,
+the captured text matched the on-screen reply, the local dry run counted one utterance,
 and LLDB detached cleanly. A controlled voice steer produced two distinct
 `spoken_summary` tasks before the shorter drawing. A separate live voice
-request emitted `request_started` followed by response events. Local speech
-cancellation passes silent fake-process tests; audible interruption during a
-live Skydive session remains unverified.
+request emitted `request_started` followed by response events.
 
-For the pause-reduction path, a mock target completed nine events even when
-JSON parsing or both output sinks were stalled. Its measured breakpoint
-handling maximum was below 6 ms in each case. One bounded Skydive run handled
-51 events with a 5.733 ms maximum and a 1 ms p95 histogram upper bound;
-the attach-to-initial-resume lower bound was 15.130 ms. These are host-side
-measurements from event handling through `Continue()` returning. They exclude
-LLDB event-delivery delay and do not measure full app latency. The user
-reported no noticeable slowdown in that run.
+In a live test with macOS `say`, the listener interrupted a story and asked
+for “blue lantern.” Skydive registered the stop and the replacement as
+separate spoken tasks. Inkfall stopped the active utterance and cleared
+three queued lines. The listener heard “blue lantern” and the story stayed
+silent.
+
+The mock completed its callbacks with the parser blocked and with both
+output streams blocked. In one live getter test, Inkfall received a spoken
+request event and emitted “silver comet” once. Across 56 breakpoint stops,
+the maximum measured time was 5.368 ms and the p95 upper bound was 1 ms.
+Timing starts when Inkfall handles the stop and ends when `Continue()`
+returns. It excludes LLDB event delivery and the time until the app actually
+runs again.

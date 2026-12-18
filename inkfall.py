@@ -1,9 +1,8 @@
 #!/usr/bin/python3
-"""Read Skydive's text1 response commands with a pinned LLDB breakpoint.
+"""Read Skydive's text1 response commands at the discovered WebRTC getter.
 
-Stdout contains request_started, assistant_delta, and assistant_response JSON
-lines. Diagnostics go to stderr. The app bundle and on-disk data are never
-modified.
+Live capture writes JSON Lines to stdout and diagnostics to stderr.
+Offline discovery prints a single JSON report without attaching.
 """
 
 import argparse
@@ -17,13 +16,14 @@ import plistlib
 import re
 import select
 import signal
-import struct
 import subprocess
 import sys
 import threading
 import time
 import uuid
 from pathlib import Path
+
+from discovery import resolve
 
 
 APP_SHA256 = "1d88c39b3933e46e785f795099e91bcd0ac0dd39a18489d3a60d681844266493"
@@ -32,7 +32,6 @@ APP_UUID = "3B000574FA693903917C3B52D1965A80"
 WEBRTC_UUID = "15DB18B42AF6A7E995C76F75FABD257A"
 APP_VERSION = "1002552"
 APP_COMMIT = "9e02b9abfd07fe04508ab8e1376fb203496cfede"
-CALLBACK_OFFSET = 0xBD1278  # TransceiverPeer dataChannel:didReceiveMessageWithBuffer:
 MAX_EVENT_BYTES = 256 * 1024
 RAW_QUEUE_LIMIT = 64
 PAUSE_HISTOGRAM_LIMIT_MS = 2000
@@ -487,20 +486,61 @@ def _sha256(path):
     return digest.hexdigest()
 
 
+def _framework_path(executable):
+    return executable.parent.parent / "Frameworks/LiveKitWebRTC.framework/LiveKitWebRTC"
+
+
+def _bundle_info(executable):
+    contents = executable.parent.parent
+    if (executable.name != "Skydive" or executable.parent.name != "MacOS"
+            or contents.name != "Contents" or contents.parent.name != "Skydive.app"):
+        raise RuntimeError("expected the main executable inside Skydive.app")
+    try:
+        info = plistlib.loads((contents / "Info.plist").read_bytes())
+    except plistlib.InvalidFileException as error:
+        raise RuntimeError("invalid Skydive Info.plist") from error
+    if not isinstance(info, dict) or info.get("CFBundleIdentifier") != "com.openai.sky.dive":
+        raise RuntimeError("unexpected Skydive bundle identity")
+    return info
+
+
 def _verify_process(pid):
     executable = _executable_path(pid)
-    if executable.name != "Skydive" or executable.parent.name != "MacOS":
-        raise RuntimeError("PID is not the Skydive executable")
-    contents = executable.parent.parent
-    if contents.name != "Contents" or contents.parent.name != "Skydive.app":
-        raise RuntimeError("PID is not inside Skydive.app")
-    framework = contents / "Frameworks/LiveKitWebRTC.framework/LiveKitWebRTC"
-    info = plistlib.loads((contents / "Info.plist").read_bytes())
+    info = _bundle_info(executable)
     if info.get("CFBundleVersion") != APP_VERSION or info.get("SkydiveCommitSHA") != APP_COMMIT:
         raise RuntimeError("unsupported Skydive build")
-    if _sha256(executable) != APP_SHA256 or _sha256(framework) != WEBRTC_SHA256:
+    if _sha256(executable) != APP_SHA256 or _sha256(_framework_path(executable)) != WEBRTC_SHA256:
         raise RuntimeError("Skydive or LiveKitWebRTC hash differs from the inspected build")
     return executable
+
+
+def _discover_plan(executable):
+    plan = resolve(executable, _framework_path(executable))
+    if (plan.app_uuid, plan.framework_uuid) != (APP_UUID, WEBRTC_UUID):
+        raise RuntimeError("discovered image UUIDs differ from the inspected build")
+    return plan
+
+
+def _inspect_bundle(bundle):
+    """Report static candidates for an update without attaching or trusting them."""
+    executable = bundle.resolve() / "Contents/MacOS/Skydive"
+    info = _bundle_info(executable)
+    framework = _framework_path(executable)
+    plan = resolve(executable, framework)
+    app_hash, framework_hash = _sha256(executable), _sha256(framework)
+    return {
+        "version": info.get("CFBundleShortVersionString"),
+        "build": info.get("CFBundleVersion"),
+        "commit": info.get("SkydiveCommitSHA"),
+        "app_sha256": app_hash, "framework_sha256": framework_hash,
+        "app_uuid": plan.app_uuid, "framework_uuid": plan.framework_uuid,
+        "getter_offset": hex(plan.getter_offset), "caller_offset": hex(plan.caller_offset),
+        "matches_live_pins": (
+            info.get("CFBundleVersion") == APP_VERSION and info.get("SkydiveCommitSHA") == APP_COMMIT
+            and (app_hash, framework_hash) == (APP_SHA256, WEBRTC_SHA256)
+            and (plan.app_uuid, plan.framework_uuid) == (APP_UUID, WEBRTC_UUID)
+        ),
+    }
 
 
 def _discover_pid():
@@ -526,31 +566,17 @@ def _read(process, address, size):
     return data
 
 
-def _u64(process, address):
-    return struct.unpack("<Q", _read(process, address, 8))[0]
-
-
-def _event_bytes(process, buffer_object):
-    # LKRTCDataBuffer has a webrtc::CopyOnWriteBuffer pointer at +8. Its data
-    # getter in the pinned framework reads shared+16, offset+8, size+16.
-    cow = _u64(process, buffer_object + 8)
-    if not cow:
+def _capture_event_bytes(frame, expected_return):
+    """Only read NSData arguments from the receive helper's call to data."""
+    if frame.FindRegister("lr").GetValueAsUnsigned(0) != expected_return:
         return None
-    shared = _u64(process, cow)
-    offset = _u64(process, cow + 8)
-    size = _u64(process, cow + 16)
-    if not shared or not 0 < size <= MAX_EVENT_BYTES or offset > MAX_EVENT_BYTES:
+    size = frame.FindRegister("x3").GetValueAsUnsigned(0)
+    if not 0 < size <= MAX_EVENT_BYTES:
         return None
-    data_start = _u64(process, shared + 16)
-    if not data_start:
+    address = frame.FindRegister("x2").GetValueAsUnsigned(0)
+    if not address:
         return None
-    return _read(process, data_start + offset, size)
-
-
-def _capture_event_bytes(frame):
-    """Copy only the bounded message bytes while the target is stopped."""
-    address = frame.FindRegister("x3").GetValueAsUnsigned()
-    return _event_bytes(frame.GetThread().GetProcess(), address)
+    return _read(frame.GetThread().GetProcess(), address, size)
 
 
 def _process_event_bytes(payload):
@@ -694,18 +720,38 @@ def _signal_stop(signum, frame):
 
 
 def _uuid(module):
-    return module.GetUUIDString().replace("-", "").upper()
+    return (module.GetUUIDString() or "").replace("-", "").upper()
 
 
-def _loaded_module(target, name, uuid):
+def _loaded_module(target, path, uuid):
     matches = []
     for index in range(target.GetNumModules()):
         module = target.GetModuleAtIndex(index)
-        if module.GetFileSpec().GetFilename() == name and _uuid(module) == uuid:
+        spec = module.GetFileSpec()
+        if (spec.GetFilename() == path.name and _uuid(module) == uuid
+                and Path(spec.fullpath).resolve() == path.resolve()):
             matches.append(module)
     if len(matches) != 1:
-        raise RuntimeError("expected one loaded {} image with pinned UUID".format(name))
+        raise RuntimeError(f"expected one loaded {path.name} image with verified path and UUID")
     return matches[0]
+
+
+def _loaded_address(target, path, uuid, offset):
+    module = _loaded_module(target, path, uuid)
+    header = module.GetObjectFileHeaderAddress().GetLoadAddress(target)
+    if header == _lldb.LLDB_INVALID_ADDRESS:
+        raise RuntimeError(f"cannot resolve {path.name} image address")
+    return header + offset
+
+
+def _test_address(target, symbol):
+    matches = target.FindSymbols(symbol, _lldb.eSymbolTypeCode)
+    if matches.GetSize() != 1:
+        raise RuntimeError(f"expected one mock symbol: {symbol}")
+    address = matches.GetContextAtIndex(0).GetSymbol().GetStartAddress().GetLoadAddress(target)
+    if address == _lldb.LLDB_INVALID_ADDRESS:
+        raise RuntimeError(f"unresolved mock symbol: {symbol}")
+    return address
 
 
 def _load_lldb():
@@ -759,8 +805,10 @@ def _stop_watchdog(watchdog):
         watchdog.wait(timeout=2)
 
 
-def _run(pid, executable, test_symbol=None, watchdog=None):
+def _run(pid, executable, test_symbol=None, watchdog=None, *, test_return_symbol=None, plan=None):
     global _lost_final, _trace_dropped, _raw_lost, _raw_worker_broken, _stop
+    if plan is None and not (test_symbol and test_return_symbol):
+        raise RuntimeError("missing verified capture plan")
     _load_lldb()
     _lldb.SBDebugger.Initialize()
     debugger = _lldb.SBDebugger.Create()
@@ -772,6 +820,10 @@ def _run(pid, executable, test_symbol=None, watchdog=None):
         if not target.IsValid():
             raise RuntimeError("LLDB could not create the Skydive target")
         error = _lldb.SBError()
+        if _stop:
+            return
+        if watchdog is not None and watchdog.poll() is not None:
+            raise RuntimeError("independent stall watchdog exited before attach")
         process = target.AttachToProcessWithID(debugger.GetListener(), pid, error)
         if not error.Success() or not process.IsValid():
             raise RuntimeError("LLDB attach failed: {}".format(error.GetCString()))
@@ -780,15 +832,14 @@ def _run(pid, executable, test_symbol=None, watchdog=None):
             signals = process.GetUnixSignals()
             signals.SetShouldStop(signal.SIGUSR1, False)
             signals.SetShouldNotify(signal.SIGUSR1, False)
-        if test_symbol is None:
-            app = _loaded_module(target, "Skydive", APP_UUID)
-            _loaded_module(target, "LiveKitWebRTC", WEBRTC_UUID)
-            header = app.GetObjectFileHeaderAddress().GetLoadAddress(target)
-            if header == _lldb.LLDB_INVALID_ADDRESS:
-                raise RuntimeError("cannot resolve Skydive image address")
-            breakpoint = target.BreakpointCreateByAddress(header + CALLBACK_OFFSET)
+            dispatch = _test_address(target, test_symbol)
+            expected_return = _test_address(target, test_return_symbol)
         else:
-            breakpoint = target.BreakpointCreateByName(test_symbol, executable.name)
+            # The two Mach-O images have independent ASLR slides.
+            expected_return = _loaded_address(target, executable, plan.app_uuid, plan.caller_offset)
+            dispatch = _loaded_address(target, plan.framework_path, plan.framework_uuid,
+                                       plan.getter_offset)
+        breakpoint = target.BreakpointCreateByAddress(dispatch)
         if not breakpoint.IsValid() or breakpoint.GetNumLocations() != 1:
             raise RuntimeError("receive breakpoint did not resolve")
         listener = debugger.GetListener()
@@ -825,7 +876,7 @@ def _run(pid, executable, test_symbol=None, watchdog=None):
                 raise RuntimeError("Skydive crashed; detaching")
             if event_state == _lldb.eStateStopped and state == _lldb.eStateStopped:
                 pause_start = time.monotonic_ns()
-                hit = None
+                packets = []
                 for i in range(process.GetNumThreads()):
                     thread = process.GetThreadAtIndex(i)
                     reason = thread.GetStopReason()
@@ -834,21 +885,19 @@ def _run(pid, executable, test_symbol=None, watchdog=None):
                     if (reason == _lldb.eStopReasonBreakpoint
                             and thread.GetStopReasonDataCount() >= 1
                             and thread.GetStopReasonDataAtIndex(0) == breakpoint.GetID()):
-                        hit = thread
-                payload = None
-                capture_error = None
-                if hit is not None:
-                    try:
-                        payload = _capture_event_bytes(hit.GetFrameAtIndex(0))
-                    except Exception as error:
-                        capture_error = type(error).__name__
+                        try:
+                            payload = _capture_event_bytes(thread.GetFrameAtIndex(0), expected_return)
+                            if payload is not None:
+                                packets.append((payload, None))
+                        except Exception as error:
+                            packets.append((None, type(error).__name__))
                 resume_error = process.Continue()
                 if not resume_error.Success() and process.GetState() != _lldb.eStateRunning:
                     raise RuntimeError("LLDB could not resume Skydive")
                 _record_pause(pause_start)
-                if payload is not None or capture_error is not None:
+                for packet in packets:
                     try:
-                        _raw_events.put_nowait((payload, capture_error))
+                        _raw_events.put_nowait(packet)
                     except queue.Full:
                         _raw_lost += 1
                         _stop = True
@@ -923,12 +972,16 @@ def main():
     parser.add_argument("--marker", help="report paths containing this exact test phrase, never values")
     parser.add_argument("--trace-updates", action="store_true",
                         help="trace up to 512 command updates and request boundaries as metadata only")
-    parser.add_argument("--unsafe-live", action="store_true",
-                        help="allow experimental debugger attachment")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--unsafe-live", action="store_true",
+                      help="allow experimental debugger attachment")
+    mode.add_argument("--discover", type=Path, metavar="Skydive.app",
+                      help="inspect an app bundle offline and print candidate addresses without attaching")
     args = parser.parse_args()
-    if not args.unsafe_live:
-        print("inkfall: live attachment requires --unsafe-live", file=sys.stderr)
-        return 2
+    if args.discover and args.pid is not None:
+        parser.error("--discover takes a bundle path, omit --pid")
+    if args.pid is not None and args.pid <= 0:
+        parser.error("--pid must be positive")
     _diagnose = args.diagnose
     _diagnose_schema = args.diagnose_schema
     _marker = args.marker
@@ -936,17 +989,26 @@ def main():
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, _signal_stop)
     try:
+        if args.discover:
+            print(json.dumps(_inspect_bundle(args.discover), indent=2))
+            return 0
         pid = args.pid or _discover_pid()
         executable = _verify_process(pid)
+        plan = _discover_plan(executable)
+        if _stop:
+            return 0
+        if _diagnose:
+            print(f"inkfall: getter +{plan.getter_offset:#x}, receive return +{plan.caller_offset:#x}",
+                  file=sys.stderr, flush=True)
         watchdog = _start_watchdog(pid)
         try:
-            _run(pid, executable, watchdog=watchdog)
+            _run(pid, executable, watchdog=watchdog, plan=plan)
         finally:
             _stop_watchdog(watchdog)
         if (_lost_final or _output_broken or _trace_dropped or _trace_broken
                 or _trace_truncated or _raw_lost or _raw_worker_broken):
             return 1
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print("inkfall: {}".format(error), file=sys.stderr)
         return 1
     return 0

@@ -8,6 +8,9 @@ been tagged or published.
 - Captures decrypted Skydive data-channel events from the inspected build,
   selects completed `computer.ink` / `text1` commands, and writes their text as
   JSON Lines. It does not use OCR or modify Skydive.app.
+- Discovers the LiveKit getter and Skydive receive call from the installed
+  binaries before attaching. The getter supplies the bytes and length directly.
+  Use `inkfall.py --discover /path/to/Skydive.app` for an offline report.
 - Exposes the JSONL stream directly with `./run.sh --unsafe-live --pipe` for
   independent consumers. The local macOS `say` adapter and optional
   ElevenLabs adapter also accept JSON Lines directly with `--stdin`.
@@ -26,15 +29,19 @@ been tagged or published.
   did not prefix the final displayed text. They are not sent to speech early.
 - A controlled voice steer created two distinct `spoken_summary` tasks before
   the shorter response drew. Another live spoken request emitted a text-free
-  `request_started` event followed by response events. Silent fake-process
-  tests verify that the local `say` adapter stops active and queued speech on
-  that control event. Live audible interruption has not been tested.
-- The revised breakpoint path resumes Skydive after copying bounded event
-  bytes, before parsing or output. A mock target remained responsive with a
-  stalled parser and stalled JSONL/trace sinks (nine stops each, maximum
-  measured host handling below 6 ms). A bounded live run saw 51 stops, a
-  5.733 ms maximum and 1 ms p95 histogram upper bound; the user noticed no
-  slowdown. The measurement excludes LLDB event-delivery delay.
+  `request_started` event followed by response events.
+- In a live local `say` test, Skydive registered the spoken stop and replacement
+  as separate tasks. Inkfall cleared three queued story lines and observed the
+  active process exit 3.9 ms after the speaker received the stop event. The
+  listener confirmed the story cut off and only “blue lantern” followed.
+  This timing excludes speech recognition and audio output latency.
+- The installed LiveKit framework passed a synthetic test with two callers.
+  Inkfall accepted a 256 KiB message and skipped the unrelated caller and an
+  oversized message. The mock still ran with parsing and output blocked.
+- A live getter test emitted “silver comet” once after a spoken request.
+  Across 56 stops the maximum measured handler time was 5.368 ms and the
+  p95 upper bound was 1 ms. These figures exclude LLDB event delivery and
+  the delay between requesting resume and the app running again.
 
 ## Release limits
 
@@ -56,6 +63,6 @@ been tagged or published.
   registered, after speech begins. Commands active at the boundary are
   suppressed, but a later command has no task link and might still contain
   text from the previous request.
-  Audible stop remains a validation gate. Ctrl-C stops the entire pipeline.
+  Ctrl-C stops the entire pipeline.
 
 Before tagging, run the checks in [README.md](README.md).

@@ -14,6 +14,10 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+MOCK_ARGUMENTS = (
+    "int(sys.argv[1]), Path(sys.argv[2]), "
+    "test_symbol='mock_receive', test_return_symbol='mock_return'"
+)
 
 
 def read_until(stream, predicate, timeout=8):
@@ -42,7 +46,8 @@ def assert_pause_report(stderr):
     report = re.search(r"breakpoint handling to resume count=(\d+) max_ms=([\d.]+) p95_upper_ms=([\d.]+)",
                        stderr)
     assert report is not None, stderr
-    assert int(report.group(1)) >= 9, report.group(0)
+    # Nine receive events and a valid payload from the wrong caller.
+    assert int(report.group(1)) >= 10, report.group(0)
     return tuple(float(value) for value in report.groups())
 
 
@@ -73,7 +78,7 @@ def main():
             script = (
                 "import signal, sys; from pathlib import Path; import inkfall as m; "
                 "signal.signal(signal.SIGTERM, m._signal_stop); m._diagnose=True; "
-                "m._run(int(sys.argv[1]), Path(sys.argv[2]), test_symbol='mock_receive')"
+                f"m._run({MOCK_ARGUMENTS})"
             )
             monitor = subprocess.Popen(["/usr/bin/python3", "-c", script, str(fixture.pid), str(binary)],
                                        cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -114,7 +119,7 @@ def main():
                 "    original(payload)\n"
                 "m._process_event_bytes = slow\n"
                 "signal.signal(signal.SIGTERM, m._signal_stop)\n"
-                "m._run(int(sys.argv[1]), Path(sys.argv[2]), test_symbol='mock_receive')\n"
+                f"m._run({MOCK_ARGUMENTS})\n"
             )
             monitor = subprocess.Popen(
                 ["/usr/bin/python3", "-c", slow_script, str(fixture.pid), str(binary), str(gate)],
@@ -155,7 +160,7 @@ def main():
                 "sys.stderr = SlowStream(sys.stderr, 'update trace:', err_marker)\n"
                 "m._trace_updates = True\n"
                 "signal.signal(signal.SIGTERM, m._signal_stop)\n"
-                "m._run(int(sys.argv[1]), Path(sys.argv[2]), test_symbol='mock_receive')\n"
+                f"m._run({MOCK_ARGUMENTS})\n"
             )
             monitor = subprocess.Popen(
                 ["/usr/bin/python3", "-c", slow_sinks_script, str(fixture.pid), str(binary),
@@ -191,7 +196,7 @@ def main():
                 "m._process_event_bytes = slow\n"
                 "signal.signal(signal.SIGTERM, m._signal_stop)\n"
                 "try:\n"
-                "    m._run(int(sys.argv[1]), Path(sys.argv[2]), test_symbol='mock_receive')\n"
+                f"    m._run({MOCK_ARGUMENTS})\n"
                 "except RuntimeError:\n"
                 "    sys.exit(3)\n"
             )
@@ -216,8 +221,7 @@ def main():
                 "    def poll(self):\n"
                 "        return 2\n"
                 "try:\n"
-                "    m._run(int(sys.argv[1]), Path(sys.argv[2]), "
-                "test_symbol='mock_receive', watchdog=DeadWatchdog())\n"
+                f"    m._run({MOCK_ARGUMENTS}, watchdog=DeadWatchdog())\n"
                 "except RuntimeError as error:\n"
                 "    assert 'watchdog exited' in str(error), error\n"
                 "    sys.exit(3)\n"
@@ -230,7 +234,7 @@ def main():
             assert monitor.returncode == 3, "watchdog monitor exited {}".format(monitor.returncode)
             os.kill(fixture.pid, signal.SIGUSR1)
             read_until(fixture.stdout, lambda line: "DONE" in line, timeout=4)
-            print("mock attach, ordered capture, fast resume, and detach passed")
+            print("mock attach, getter caller filtering, ordered capture, fast resume, and detach passed")
             for label, (count, maximum, p95_bound) in (
                     ("normal", normal_pauses), ("stalled parser", parser_pauses),
                     ("stalled JSONL and trace sinks", sink_pauses)):

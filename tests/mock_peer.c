@@ -1,36 +1,31 @@
-#include <stdint.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
-struct SharedBuffer {
-    uint64_t unused[2];
-    const char *data;
-};
-
-struct CopyOnWriteBuffer {
-    struct SharedBuffer *shared;
-    uint64_t offset;
-    uint64_t size;
-    uint8_t is_binary;
-};
-
-struct DataBuffer {
-    void *isa;
-    struct CopyOnWriteBuffer *buffer;
-};
-
-__attribute__((noinline, used))
-void mock_receive(void *self, void *cmd, void *channel, void *buffer) {
-    __asm__ volatile("" : : "r"(self), "r"(cmd), "r"(channel), "r"(buffer) : "memory");
-}
+// Match the ARM64 getter's final call with bytes in x2 and length in x3.
+// Label the instruction immediately after bl so the expected LR is exact.
+extern void mock_receive(void *, void *, const char *, size_t);
+extern void mock_call(void *, void *, const char *, size_t);
+__asm__(
+    ".text\n"
+    ".p2align 2\n"
+    ".globl _mock_receive\n"
+    "_mock_receive:\n"
+    "ret\n"
+    ".globl _mock_call\n"
+    "_mock_call:\n"
+    "stp x29, x30, [sp, #-16]!\n"
+    "mov x29, sp\n"
+    "bl _mock_receive\n"
+    ".globl _mock_return\n"
+    "_mock_return:\n"
+    "ldp x29, x30, [sp], #16\n"
+    "ret\n"
+);
 
 static void emit(const char *json) {
-    struct SharedBuffer shared = {{0, 0}, json};
-    struct CopyOnWriteBuffer cow = {&shared, 0, strlen(json), 0};
-    struct DataBuffer object = {0, &cow};
-    mock_receive(0, 0, 0, &object);
+    mock_call(NULL, NULL, json, strlen(json));
 }
 
 static volatile sig_atomic_t requested = 0;
@@ -47,6 +42,12 @@ int main(void) {
     while (requested != SIGUSR2) {
         if (requested == SIGUSR1) {
             requested = 0;
+            // A valid response from a different caller must be filtered out.
+            static const char unrelated[] =
+                "{\"type\":\"computer.commands\",\"updates\":[{\"command_id\":\"wrong-caller\","
+                "\"op\":\"ready\",\"command\":{\"type\":\"computer.ink\",\"tool\":\"text1\","
+                "\"text\":\"Unexpected response.\"}}]}";
+            mock_receive(NULL, NULL, unrelated, sizeof(unrelated) - 1);
             emit("{\"type\":\"computer.commands\",\"updates\":[{\"command_id\":\"other\",\"op\":\"ready\",\"command\":{\"type\":\"computer.ink\",\"tool\":\"line\",\"text\":\"ignore\"}}]}");
             emit("{\"type\":\"computer.commands\",\"updates\":[{\"command_id\":\"cancel-1\",\"command_type\":\"computer.ink\",\"op\":\"begin\",\"preview\":{\"type\":\"computer.ink\"}}]}");
             emit("{\"type\":\"computer.commands\",\"updates\":[{\"command_id\":\"cancel-1\",\"op\":\"delta\",\"append\":\"Do not speak\"}]}");
