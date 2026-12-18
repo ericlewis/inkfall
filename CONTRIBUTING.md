@@ -55,7 +55,7 @@ models in the signed app.
 | If you’re changing | Start here | Useful test |
 | --- | --- | --- |
 | Restoring voices, fallback and notifications | [MenuModel](menu/MenuModel.swift) and [alerts](menu/MenuAlerts.swift) | [Menu lifecycle](tests/MenuTests.swift) |
-| Voice controls and waveform placement | [Menu](menu/InkfallMenu.swift), [tracking](menu/SkydiveCompanion.swift) and [placement](menu/SkydiveBar.swift) | [Layout](tests/MenuTests.swift), [motion](tests/SkydiveBarTests.swift) and [clicks](tests/SkydiveCompanionTests.swift) |
+| Menu bar and auto-connect | [Menu](menu/InkfallMenu.swift) and [workspace monitor](menu/SkydiveMonitor.swift) | [Layout and lifecycle](tests/MenuTests.swift) and [launch detection](tests/MonitorTests.swift) |
 | CLI flags and the private service | [Options](cmd/inkfall/Options.swift) and [Session](cmd/inkfall/Session.swift) | [Launcher and service](tests/LauncherTests.swift) |
 | Drop-in discovery and selection | [Catalog](shared/AdapterCatalog.swift) and [engine options](shared/SpeechEngine.swift) | [Manifest validation](tests/AdapterTests.swift) and [menu refresh](tests/MenuTests.swift) |
 | Signature checks and automatic discovery | [Verification](capture/Verification.swift) and [discovery](capture/Discovery.swift) | [Identity and discovery](tests/DiscoveryTests.swift) |

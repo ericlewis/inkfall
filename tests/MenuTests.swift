@@ -40,21 +40,16 @@ struct LocalVoice: Identifiable {
     }
 }
 
-@MainActor final class SkydiveCompanion: ObservableObject {
-    @Published var enabled = true
-}
-
 @main @MainActor
 struct MenuTests {
-    // Measure the shared controls offscreen with the in-memory model fixtures.
+    // Measure the menu offscreen with the in-memory model fixtures.
     static func voiceLayoutChecks() {
         defer { UserDefaults.standard.values = [:] }
         let model = MenuModel()
-        let companion = SkydiveCompanion()
         func size(_ name: String) -> CGSize {
             model.useElevenLabs(voice: "example-id", key: "test-only", name: name)
             precondition(model.selectedVoice == name)
-            let view = NSHostingView(rootView: InkfallMenu(model: model, companion: companion))
+            let view = NSHostingView(rootView: InkfallMenu(model: model))
             return view.fittingSize
         }
 

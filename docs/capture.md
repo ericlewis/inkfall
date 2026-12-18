@@ -91,8 +91,9 @@ In terminal mode, an anonymous pipe connects the capture helper
 directly to the selected speech adapter. `--pipe` exposes that same output
 on stdout.
 
-The [menu app](../menu/InkfallApp.swift) watches the list of running
-applications. When you first connect with a restored ElevenLabs voice,
+The [menu app](../menu/InkfallApp.swift) uses the
+[workspace monitor](../menu/SkydiveMonitor.swift) to detect when Skydive
+opens or quits. When you first connect with a restored ElevenLabs voice,
 the menu retrieves the key from Keychain before starting capture. It
 reuses that key in memory while ElevenLabs stays selected. If Keychain
 access fails, Inkfall uses the configured macOS fallback or stays
@@ -101,10 +102,10 @@ Once the player is ready to configure, the app starts a private [Swift service](
 for the selected PID. The app sends settings over stdin and receives status
 over stdout. No listening port, login item or system service is installed.
 
-Built-in players report when playback starts and stops. The menu uses
-those signals to stop voice previews and change the waveform color.
-The service discards drop-in stdout, so a drop-in cannot report playback
-over that channel. The waveform can follow Skydive with capture disconnected.
+Built-in players report when playback starts and stops. Inkfall uses these
+signals to prevent voice previews from overlapping replies. The service
+discards drop-in stdout, so a drop-in cannot report playback over that
+channel.
 
 For [Voice barge-in](mic-barge-in.md), the service checks that the player
 is using verified headphones. The macOS player includes its `say` child’s
@@ -136,31 +137,6 @@ If the selected player fails, the service can start a fallback macOS
 voice on the existing capture connection. It drops pending audio and
 never forwards the cloud key to the fallback. This does not retry a
 failed capture or bypass any attachment checks.
-
-### How the waveform follows Skydive
-
-**Show beside Skydive** works independently of reply capture. Clicking
-the cloud opens **Talk or type** in a taller window. The extra space
-goes below the field. Its center stays 58 points from the top in both
-the 116- and 150-point layouts. The taller layout also needs clearance
-for a 14-point blue outline.
-
-To find the visible edge, [Inkfall](../menu/SkydiveBar.swift) asks macOS
-which window would receive a click at points along the field’s midline.
-It excludes its own button, sends no clicks and reads no input text.
-
-During a drag, the [companion](../menu/SkydiveCompanion.swift) follows
-the same window by number and keeps the measured offset. It checks the
-edge again when movement stops. A missed measurement holds the previous
-width for up to 250 ms. If the edge remains unknown, Inkfall uses an
-available Accessibility measurement or reserves the expanded width.
-That can leave extra space beside a compact field.
-
-Inkfall hides the waveform and its floating controls when only the orb
-is visible. If macOS briefly reports both windows, the input has to pass
-the hit test before the waveform can reappear. A stale Accessibility row
-alone cannot bring it back. Turning the waveform on does not attach LLDB
-or start speech.
 
 ## Measure early sentences
 

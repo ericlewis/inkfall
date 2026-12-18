@@ -35,7 +35,7 @@ Inkfall takes no screenshots, uses no OCR and leaves Skydive.app untouched.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/menu-dark.png">
-  <img align="right" src="assets/menu-light.png" width="260" alt="Inkfall menu with Samantha selected, Barge-in and Show beside Skydive on">
+  <img align="right" src="assets/menu-light.png" width="260" alt="Inkfall menu with Samantha selected, Barge-in on and Voice barge-in off">
 </picture>
 
 **Choose a voice.** Listen locally with macOS or [Voca](#voca), preview
@@ -45,9 +45,9 @@ Inkfall takes no screenshots, uses no OCR and leaves Skydive.app untouched.
 playback short. Turn off **Barge-in** when you want the queued lines
 to finish.
 
-**Follow Skydive.** Keep a waveform button beside Skydive’s input bar for quick
-access to voice controls. **Auto-connect** starts listening when Skydive
-opens and disconnects when it quits.
+**Control playback from the menu bar.** Change the voice, stop a reply,
+or enable **Auto-connect** to start listening when Skydive opens and
+disconnect when it quits.
 
 **Bring your own player.** [Install a drop-in adapter](docs/adapters.md#install-a-drop-in-adapter)
 to put its voices and controls in the menu, or pipe the same JSON Lines
@@ -112,30 +112,11 @@ ElevenLabs or drop-in voice once so Inkfall can remember it next time.
 | **Voice barge-in** | Experimental, off by default. With verified headphones, a built-in voice can stop as soon as Skydive’s orb detects sustained speech. Inkfall never opens the microphone. |
 | **Stop Speaking** | Silence the rest of this reply. Speech resumes with the next request, even if barge-in is off. |
 | **Auto-connect** | Off by default. Enable it to connect when one Skydive instance is running. Inkfall disconnects when that instance quits. |
-| **Show beside Skydive** | Off by default. Click the waveform beside the input bar to open Inkfall’s controls, even while a reply is playing. |
 | **Notifications** | Off by default. Enable macOS alerts for connection errors, playback failures and fallback activation. |
 
-With a single Skydive instance open, the waveform follows the edge of
-the input field as it expands and shrinks. It keeps the same gap while
-you drag Skydive and moves to the left if space is tight. When only
-the cloud is visible, the button hides. Click the cloud to open
-**Talk or type**. The waveform appears just outside the blue outline,
-even while the small cloud remains below the field.
-
-Dragging Skydive closes the floating controls as soon as the window
-moves. Click the waveform to reopen them without interrupting
-playback. Use **Stop Speaking** to silence a reply or **Stop Preview**
-to cancel a sample.
-
-Blue indicates a busy input bar. Orange indicates playback
-from a built-in player. Rebuild older Voca installations
-with `./adapters/voca/setup.sh` and then `./menu.sh` for playback feedback.
-
-[Waveform tracking](docs/capture.md#how-the-waveform-follows-skydive)
-works without Accessibility permission or an active capture session.
-If Inkfall loses the field edge briefly, it keeps the last measured width.
-If the edge stays unavailable, it leaves room for the expanded field.
-The button hides when the panel disappears or neither side has room.
+Click Inkfall’s menu bar icon to open the controls during playback.
+The waveform fills in when Inkfall is connected. A muted speaker means
+the current reply is silenced until the next request.
 
 **Barge-in** interrupts when Skydive registers a typed or spoken request.
 On speakers, that’s the only automatic stop, even with **Voice barge-in** on.
@@ -219,11 +200,10 @@ opening Skydive or playing audio, [try a sample line](docs/adapters.md#try-a-lin
 4. To switch later, choose **Voice → Change ElevenLabs Voice…** and click
    **Load Voices** again. Leave the key field blank to reuse the saved key.
 
-Long voice names wrap in the **Voice** control. Both menus expose the
-full selection to VoiceOver. The two pickers share a single
-preview. **Stop Preview** cancels even a pending download without muting
-replies. When a built-in player reports that speech has started, Inkfall
-stops the sample and disables previews until playback ends. Drop-ins
+Long voice names wrap in the **Voice** control, and VoiceOver reads the
+full selection. **Stop Preview** cancels a pending download or a playing
+sample without muting replies. When a built-in player starts speaking,
+Inkfall stops the sample and disables previews until playback ends. Drop-ins
 don’t report audio activity, so their sound may overlap a preview.
 
 The [voice list](https://elevenlabs.io/docs/api-reference/voices/search)

@@ -47,8 +47,8 @@ test-debugger: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 test-livekit: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 	@$(BUILD)/DebuggerTests livekit
 
-TESTS = AdapterTests DiscoveryTests EventTests SentenceStudyTests LauncherTests SayTests ElevenLabsTests ElevenLabsVoicesTests ElevenLabsKeychainTests VoiceTests SkydiveBarTests MonitorTests MenuTests WatchdogTests
-TESTS += ElevenLabsPreviewTests SkydiveCompanionTests PCMPlayerTests HeadphoneTests
+TESTS = AdapterTests DiscoveryTests EventTests SentenceStudyTests LauncherTests SayTests ElevenLabsTests ElevenLabsVoicesTests ElevenLabsKeychainTests VoiceTests MonitorTests MenuTests WatchdogTests
+TESTS += ElevenLabsPreviewTests PCMPlayerTests HeadphoneTests
 TEST_BINS = $(addprefix $(BUILD)/,$(TESTS))
 $(TEST_BINS): $(BUILD)/%: tests/%.swift Makefile
 	$(call compile,-warnings-as-errors)
@@ -63,8 +63,6 @@ $(BUILD)/EventTests $(BUILD)/SentenceStudyTests: capture/Events.swift capture/Tr
 $(BUILD)/SayTests: adapters/say/SayStream.swift $(ENGINES)
 $(BUILD)/PCMPlayerTests: adapters/elevenlabs/PCMPlayer.swift
 $(BUILD)/VoiceTests: menu/LocalVoice.swift
-$(BUILD)/SkydiveBarTests: menu/SkydiveBar.swift
-$(BUILD)/SkydiveCompanionTests: menu/SkydiveCompanion.swift
 $(BUILD)/MonitorTests: menu/SkydiveMonitor.swift
 $(BUILD)/ElevenLabsVoicesTests: menu/ElevenLabsVoices.swift
 $(BUILD)/ElevenLabsPreviewTests: menu/ElevenLabsPreview.swift menu/ElevenLabsVoices.swift

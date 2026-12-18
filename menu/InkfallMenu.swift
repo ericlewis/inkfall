@@ -2,14 +2,12 @@ import SwiftUI
 
 struct InkfallMenu: View {
     @ObservedObject var model: MenuModel
-    @ObservedObject var companion: SkydiveCompanion
     @ObservedObject private var preview: ElevenLabsPreview
     @State private var editCloud = false
     @State private var folderError = false
 
-    init(model: MenuModel, companion: SkydiveCompanion) {
+    init(model: MenuModel) {
         self.model = model
-        self.companion = companion
         self.preview = model.preview
     }
 
@@ -79,12 +77,6 @@ struct InkfallMenu: View {
                 Toggle("Auto-connect", isOn: $model.autoConnect)
                     .labelsHidden()
                     .help("Also connect if one Skydive instance is already open.")
-            }
-            Divider().padding(.leading, 36)
-            row("waveform.circle", "Show beside Skydive", "Follow the input bar") {
-                Toggle("Show beside Skydive", isOn: $companion.enabled)
-                    .labelsHidden()
-                    .help("Click the waveform to open Inkfall controls.")
             }
             Divider().padding(.leading, 36)
             row("bell", "Notifications", "Errors and voice fallback") {

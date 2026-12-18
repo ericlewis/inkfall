@@ -1,7 +1,7 @@
 import AVFoundation
 import Combine
 
-// Both pickers share one preview. It never configures the speech service.
+// Previewing a sample never configures the speech service.
 @MainActor
 final class ElevenLabsPreview: ObservableObject {
     enum State: Equatable {
