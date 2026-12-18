@@ -120,7 +120,7 @@ silicon. Its prebuilt capture helper requires Xcode at
 - The [retired mic detector](docs/mic-barge-in.md) caused playback
   attenuation and output restarts. Its final speaker test played clearly
   but missed a deliberate spoken interruption.
-- A separate [silent orb check](experiments/voice-meter/README.md#silent-live-check)
+- A separate [silent orb check](docs/mic-barge-in.md#evidence-and-limits)
   observed two flag changes from low to high during two spoken questions.
   Inkfall opened no microphone. Tests with a disposable debugger target
   cover sustained speech, idle playback, missing hooks, invalid flags and

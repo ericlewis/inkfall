@@ -59,8 +59,9 @@ changes without prompt text, audio or credentials.
 
 ## Evidence and limits
 
-A [silent live check](../experiments/voice-meter/README.md#silent-live-check)
-saw two high intervals of 1.530 s and 1.058 s for two spoken questions.
+A silent live check measured two high intervals of 1.530 s and 1.058 s
+for two spoken questions. The [debugger fixtures](capture.md#verification)
+now cover the meter without running the original standalone experiment.
 Replay with simulated playback passed. Debugger tests cover invalid
 values, excessive updates and missing sites. The meter cannot distinguish
 the speaker or tell whether a new request will follow.
