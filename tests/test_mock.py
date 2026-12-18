@@ -42,12 +42,12 @@ def read_until(stream, predicate, timeout=8):
     raise AssertionError("timed out; observed {} lines".format(len(lines)))
 
 
-def assert_pause_report(stderr):
+def assert_pause_report(stderr, extra_packets=0):
     report = re.search(r"breakpoint handling to resume count=(\d+) max_ms=([\d.]+) p95_upper_ms=([\d.]+)",
                        stderr)
     assert report is not None, stderr
     # Nine receive events and a valid payload from the wrong caller.
-    assert int(report.group(1)) >= 10, report.group(0)
+    assert int(report.group(1)) >= 10 + extra_packets, report.group(0)
     return tuple(float(value) for value in report.groups())
 
 
@@ -60,10 +60,73 @@ def wait_for_file(path, timeout=4):
     raise AssertionError("sink did not reach {}".format(path.name))
 
 
+def check_invalid_stream(binary, gate):
+    # The first update looks speakable. Reject the entire batch before
+    # publishing it, and never release the valid reply queued behind it.
+    batch = {"type": "computer.commands", "updates": [
+        {"op": "ready", "command_id": "synthetic-private-id",
+         "command": {"type": "computer.ink", "tool": "text1",
+                     "text": "synthetic-private-reply"}},
+        {"op": "ready", "command_id": "synthetic-private-bad",
+         "command": {"type": "computer.ink", "tool": "text1", "text": False}},
+    ]}
+    script = f"""
+import sys, time
+from pathlib import Path
+import inkfall as m
+
+m._diagnose = m._diagnose_schema = m._trace_updates = True
+m._marker = 'synthetic-private'
+gate = Path(sys.argv[3])
+original = m._process_event_bytes
+def delayed(payload):
+    while not gate.exists():
+        time.sleep(0.01)
+    original(payload)
+m._process_event_bytes = delayed
+try:
+    m._run({MOCK_ARGUMENTS})
+except RuntimeError as error:
+    print(error, file=sys.stderr)
+    sys.exit(3)
+"""
+    fixture = subprocess.Popen([binary, json.dumps(batch)], stdout=subprocess.PIPE)
+    monitor = None
+    try:
+        read_until(fixture.stdout, lambda line: line == "READY")
+        monitor = subprocess.Popen(
+            ["/usr/bin/python3", "-c", script, str(fixture.pid), binary, gate],
+            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        read_until(monitor.stderr, lambda line: "listening to Skydive PID" in line)
+        os.kill(fixture.pid, signal.SIGUSR1)
+        read_until(fixture.stdout, lambda line: line == "DONE")
+        gate.touch()
+        output, errors = monitor.communicate(timeout=8)
+        assert monitor.returncode == 3, errors
+        assert "runtime event validation failed" in errors, errors
+        assert "LLDB detach failed" not in errors, errors
+        assert_pause_report(errors, extra_packets=1)
+        assert not output, output
+        for private in ("synthetic-private", "Mock response.", "marker paths",
+                        "event type:", "update trace:", "computer.commands keys:"):
+            assert private not in errors, errors
+        os.kill(fixture.pid, signal.SIGUSR1)
+        read_until(fixture.stdout, lambda line: line == "DONE")
+        os.kill(fixture.pid, signal.SIGUSR2)
+        assert fixture.wait(timeout=4) == 0
+    finally:
+        for child in (monitor, fixture):
+            if child is not None and child.poll() is None:
+                child.kill()
+                child.wait(timeout=4)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="inkfall-test-") as directory:
         binary = Path(directory) / "mock_peer"
         subprocess.run(["clang", "-O0", "-g", str(ROOT / "tests/mock_peer.c"), "-o", str(binary)], check=True)
+        check_invalid_stream(binary, Path(directory) / "release-invalid")
+        print("invalid batch rejected without output, queued reply suppressed, peer resumed")
         fixture = subprocess.Popen([str(binary)], stdout=subprocess.PIPE, text=True, bufsize=1)
         monitor = None
         try:
@@ -217,13 +280,13 @@ def main():
             # A watchdog that exits after arming must end capture and detach.
             dead_watchdog_script = (
                 "import sys; from pathlib import Path; import inkfall as m\n"
-                "class DeadWatchdog:\n"
-                "    def poll(self):\n"
-                "        return 2\n"
+                "from unittest.mock import Mock\n"
+                "watchdog = Mock()\n"
+                "watchdog.poll.side_effect = (None, 2)\n"
                 "try:\n"
-                f"    m._run({MOCK_ARGUMENTS}, watchdog=DeadWatchdog())\n"
+                f"    m._run({MOCK_ARGUMENTS}, watchdog=watchdog)\n"
                 "except RuntimeError as error:\n"
-                "    assert 'watchdog exited' in str(error), error\n"
+                "    assert 'watchdog exited during capture' in str(error), error\n"
                 "    sys.exit(3)\n"
             )
             monitor = subprocess.Popen(
@@ -231,7 +294,10 @@ def main():
                 cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 text=True, bufsize=1)
             monitor.wait(timeout=8)
-            assert monitor.returncode == 3, "watchdog monitor exited {}".format(monitor.returncode)
+            watchdog_errors = monitor.stderr.read()
+            assert monitor.returncode == 3, watchdog_errors
+            assert "listening to Skydive PID" in watchdog_errors, watchdog_errors
+            assert "LLDB detach failed" not in watchdog_errors, watchdog_errors
             os.kill(fixture.pid, signal.SIGUSR1)
             read_until(fixture.stdout, lambda line: "DONE" in line, timeout=4)
             print("mock attach, getter caller filtering, ordered capture, fast resume, and detach passed")

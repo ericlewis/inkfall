@@ -11,7 +11,6 @@ from pathlib import Path
 
 CONTENTS = Path("/Applications/ChatGPT.app/Contents/Resources/Skydive.app/Contents")
 APP = CONTENTS / "MacOS/Skydive"
-FRAMEWORK = CONTENTS / "Frameworks/LiveKitWebRTC.framework/LiveKitWebRTC"
 
 PEER = r"""
 #import <Foundation/Foundation.h>
@@ -68,18 +67,26 @@ MONITOR = """
 from dataclasses import replace
 from pathlib import Path
 import signal, sys
-from discovery import resolve
+from unittest.mock import patch
 import inkfall
 
-pid, binary, app, framework, uuid, caller = sys.argv[1:]
-plan = resolve(Path(app), Path(framework))
+pid, binary, app, uuid, caller = sys.argv[1:]
+plan, _, _ = inkfall._discover_plan(Path(app).resolve())
 # These offsets were independently verified on the original build. The
 # synthetic caller replaces only the app side of the discovered pair below.
-if (plan.app_uuid, plan.framework_uuid) == (inkfall.APP_UUID, inkfall.WEBRTC_UUID):
+if (plan.app_uuid, plan.framework_uuid) == ("3B000574FA693903917C3B52D1965A80",
+                                          "15DB18B42AF6A7E995C76F75FABD257A"):
     assert (plan.getter_offset, plan.caller_offset) == (0x1637fc, 0xbd23e8)
 plan = replace(plan, app_uuid=uuid, caller_offset=int(caller))
 signal.signal(signal.SIGTERM, inkfall._signal_stop)
-inkfall._run(int(pid), Path(binary), plan=plan)
+# The test process is our local fixture, not a signed Skydive executable.
+assert inkfall._executable_path(int(pid)) == Path(binary).resolve()
+guard = inkfall._start_watchdog(int(pid))
+try:
+    with patch.object(inkfall, "_check_running"):
+        inkfall._run(int(pid), Path(binary), plan=plan, watchdog=guard)
+finally:
+    inkfall._stop_watchdog(guard)
 """
 
 
@@ -104,6 +111,9 @@ def packet(text):
 
 def main():
     from test_mock import ROOT, read_until
+    sys.path.insert(0, str(ROOT))
+    from verification import verify_bundle
+    verified_framework = verify_bundle(APP.resolve())
 
     def listening(line):
         if "listening to Skydive PID" in line:
@@ -123,13 +133,13 @@ def main():
         for path, payload in zip(paths, packets):
             path.write_bytes(payload)
 
-        fixture = subprocess.Popen([binary, FRAMEWORK, *paths], stdin=subprocess.PIPE,
+        fixture = subprocess.Popen([binary, verified_framework, *paths], stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE)
         monitor = None
         try:
             read_until(fixture.stdout, lambda line: line == "READY")
             monitor = subprocess.Popen(
-                ["/usr/bin/python3", "-c", MONITOR, str(fixture.pid), binary, APP, FRAMEWORK,
+                ["/usr/bin/python3", "-c", MONITOR, str(fixture.pid), binary, APP,
                  uuid, str(caller)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             read_until(monitor.stderr, listening, timeout=40)
             fixture.stdin.write(b"G")

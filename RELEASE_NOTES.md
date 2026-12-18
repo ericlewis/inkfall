@@ -8,9 +8,13 @@ been tagged or published.
 - Captures decrypted Skydive data-channel events from the inspected build,
   selects completed `computer.ink` / `text1` commands, and writes their text as
   JSON Lines. It does not use OCR or modify Skydive.app.
-- Discovers the LiveKit getter and Skydive receive call from the installed
-  binaries before attaching. The getter supplies the bytes and length directly.
-  Use `inkfall.py --discover /path/to/Skydive.app` for an offline report.
+- Replaces the fixed build requirement with Developer ID, process identity,
+  and hook checks before attachment. Live capture validates incoming commands
+  and tasks before sending data to adapters. A malformed batch stops capture.
+- Run `/usr/bin/python3 inkfall.py --discover /path/to/Skydive.app` to check
+  an installed bundle offline. The report replaces `matches_live_pins` with
+  `signatures_verified`, `hooks_verified`, and `runtime_events`. The last
+  field is `unchecked` because offline discovery observes no live traffic.
 - Exposes the JSONL stream directly with `./run.sh --unsafe-live --pipe` for
   independent consumers. The local macOS `say` adapter and optional
   ElevenLabs adapter also accept JSON Lines directly with `--stdin`.
@@ -42,15 +46,19 @@ been tagged or published.
   Across 56 stops the maximum measured handler time was 5.368 ms and the
   p95 upper bound was 1 ms. These figures exclude LLDB event delivery and
   the delay between requesting resume and the app running again.
+- The new verification path passed a live typed request on Skydive
+  `26.1214.1002552`. Inkfall emitted `request_started`, then one reply
+  matching “copper moon,” and detached cleanly. A synthetic malformed batch
+  produced no output, even with a valid reply queued behind it.
 
 ## Release limits
 
-- The tap is pinned to Skydive `26.1214.1002552` and its bundled WebRTC binary.
-  A different build fails before attachment. An early debugger prototype froze
-  Skydive; the revised loop passed bounded live trials and an independent
-  watchdog is armed before attachment, but LLDB remains an experimental runtime
-  dependency. The watchdog ends the tap if Skydive stays stopped for five
-  seconds; it does not prevent shorter pauses.
+- Live testing covers one Skydive build. Other signed builds must pass the
+  same checks. If no compatible task or completed text command arrives within
+  120 seconds or 256 messages, Inkfall detaches and exits with an error.
+- LLDB can pause Skydive. An early prototype froze the app. The independent
+  watchdog ends the tap if Skydive stays stopped for five seconds. Shorter
+  pauses are still possible.
 - `text1` can draw labels as well as reply cards. The JSONL event is a completed
   visible text command, not a guaranteed semantic final assistant turn.
 - `--mode stream` currently divides verified text into speech chunks after

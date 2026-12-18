@@ -34,7 +34,7 @@ static void request(int signum) {
     requested = signum;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     signal(SIGUSR1, request);
     signal(SIGUSR2, request);
     puts("READY");
@@ -42,6 +42,8 @@ int main(void) {
     while (requested != SIGUSR2) {
         if (requested == SIGUSR1) {
             requested = 0;
+            // Optional test packets precede the normal, valid reply.
+            for (int i = 1; i < argc; i++) emit(argv[i]);
             // A valid response from a different caller must be filtered out.
             static const char unrelated[] =
                 "{\"type\":\"computer.commands\",\"updates\":[{\"command_id\":\"wrong-caller\","

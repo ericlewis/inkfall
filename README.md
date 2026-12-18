@@ -13,37 +13,24 @@
   <a href="#how-it-works">How it works</a>
 </p>
 
-**Inkfall reads Skydive’s replies aloud, and you can interrupt it.**
+**Hear Skydive’s replies on your Mac as they appear.**
 
-Ask Skydive for a thousand-word story. A few lines in, say *“Actually, make
-it a hundred.”* As soon as Skydive registers the new request, Inkfall stops
-mid-sentence, drops the queued lines, and picks up the shorter story as
-Skydive draws it.
+Inkfall can start reading the first line while Skydive draws the rest.
+Choose a built-in macOS voice for local playback, stream audio from
+[ElevenLabs](#elevenlabs), or [connect your own speech engine](#build-an-adapter).
+Both included adapters stop speaking and clear the queue when Skydive
+registers a new spoken or typed request.
 
-Skydive draws each line with a tool called `text1`. Inkfall reads the words
-before they become pixels, without screenshots, OCR, or changes to Skydive.app.
-
-Listen locally with [macOS `say`](#voices), stream audio from
-[ElevenLabs](#elevenlabs), or [build your own adapter](#build-an-adapter).
-Use **`--pipe`** to get the same JSON Lines stream as the built-in adapters,
-including the signal to stop playback. With **`--stdin`**, your own app can
-drive either voice even when Skydive is closed.
+Skydive sends the words to a drawing tool called `text1`. Inkfall reads
+that text directly and exposes it, along with interruption events, as
+JSON Lines. It works without screenshots, OCR, or changes to Skydive.app.
 
 ## Quick start
 
-Try a sample from the repository root. This uses your Mac’s built-in voice,
-so you can leave Skydive closed.
-
-```sh
-echo '{"type":"assistant_response","id":"demo","text":"The landing zone is clear."}' |
-  ./run.sh --stdin
-```
-
-**Listen to Skydive.** You’ll need an Apple silicon Mac, full Xcode selected
-with `xcode-select`, and Skydive running. Inkfall finds the capture addresses
-automatically. Live capture is currently limited to the verified Skydive
-build, **26.1214.1002552**. [Check another build](#check-a-skydive-build)
-without attaching a debugger.
+You’ll need an Apple silicon Mac with full Xcode selected in `xcode-select`.
+Open Skydive, then run Inkfall from the repository root. It
+[checks compatibility](#check-a-skydive-build) automatically and uses
+your Mac’s system voice by default. No API key is required for local speech.
 
 > [!WARNING]
 > Live capture is experimental. Inkfall uses an LLDB breakpoint that pauses
@@ -55,7 +42,10 @@ without attaching a debugger.
 ./run.sh --unsafe-live
 ```
 
-When you see `listening to Skydive PID …`, ask Skydive a question.
+When you see `listening to Skydive PID …`, ask Skydive a question within
+two minutes. Inkfall checks the first task or completed line before
+sending it to the speaker.
+
 **Ctrl-C** stops Inkfall and detaches the debugger. If several copies are
 running, use `pgrep -x Skydive` and select one with `--pid PID`.
 
@@ -86,8 +76,7 @@ API charges may apply. It uses `eleven_flash_v2_5` and plays
 [streamed audio](https://elevenlabs.io/docs/api-reference/text-to-speech/stream)
 as it arrives. The launcher builds the Swift adapter in `.build/` on first use.
 
-To try either adapter without sound or API calls, add `--dry-run`. Use
-`--stdin` with the [sample above](#quick-start) to skip live capture too.
+To try either adapter without sound or API calls, add `--dry-run`.
 
 ### Changing your request
 
@@ -115,6 +104,15 @@ with any program that reads JSON Lines from stdin.
 set -o pipefail
 ./run.sh --unsafe-live --pipe | ./run.sh --stdin --tts say
 ```
+
+To test a voice with Skydive closed, send a sample line to the adapter.
+
+```sh
+echo '{"type":"assistant_response","id":"demo","text":"The landing zone is clear."}' |
+  ./run.sh --stdin
+```
+
+A live request and reply look like this.
 
 ```jsonl
 {"type":"request_started","id":"demo-q1","source":"spoken_summary"}
@@ -183,23 +181,33 @@ queue overflows or fails to drain, capture exits with an error.
 
 ### Check a Skydive build
 
-An update can move the two addresses or change how the getter works. Before
-attaching, Inkfall checks the build, Skydive commit
-`9e02b9abfd07fe04508ab8e1376fb203496cfede`, and SHA-256 hashes of both
-Skydive and LiveKitWebRTC. It verifies the paths and UUIDs of both loaded
-images and accounts for their independent address slides. Selecting a PID
-still runs all these checks.
+Inkfall checks compatibility on every launch. A version number alone
+neither enables nor blocks capture.
 
-You can check an installed bundle offline without launching it.
+1. **Before attaching**, Inkfall verifies both Developer ID signatures,
+   including OpenAI’s team ID and the expected app and framework identifiers.
+   It checks for the event names it needs and resolves both call sites.
+   It verifies the running PID and confirms that the process has those
+   same files mapped. If any check fails, LLDB never attaches.
+2. **Before setting the breakpoint**, Inkfall compares the loaded image
+   paths and UUIDs with the files it just inspected.
+3. **Before writing to the pipe**, Inkfall validates a typed or spoken
+   task, or a completed `text1` command. It detaches with an error if it
+   can’t confirm the stream within 120 seconds or 256 messages. It keeps
+   validating later batches and rejects a malformed batch as a whole.
+
+You can check the signatures and hook locations offline without launching
+Skydive. This works with the copy bundled in ChatGPT.
 
 ```sh
 /usr/bin/python3 inkfall.py --discover /Applications/ChatGPT.app/Contents/Resources/Skydive.app
 ```
 
-The report includes both candidate offsets and binary fingerprints.
-`matches_live_pins: false` means the addresses were found but the binaries
-haven’t been approved for live capture. If discovery can’t identify both
-addresses unambiguously, the command exits with an error.
+The report includes the discovered addresses and file fingerprints.
+`signatures_verified` and `hooks_verified` cover the checks on disk.
+`runtime_events` stays `unchecked` in this mode. Live testing so far covers
+Skydive 26.1214.1002552. A changed instruction sequence or message format
+can still require an Inkfall update.
 
 <details>
 <summary><strong>Can Inkfall use Connection Log instead?</strong></summary>

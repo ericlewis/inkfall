@@ -24,14 +24,10 @@ import uuid
 from pathlib import Path
 
 from discovery import resolve
+from event_validation import EventValidator, InvalidStream
+from verification import verify_bundle, verify_running
 
 
-APP_SHA256 = "1d88c39b3933e46e785f795099e91bcd0ac0dd39a18489d3a60d681844266493"
-WEBRTC_SHA256 = "3e8fa445b99e471aee1fba93605010a960dd4dc63a07ca0ea54e499d725dd17b"
-APP_UUID = "3B000574FA693903917C3B52D1965A80"
-WEBRTC_UUID = "15DB18B42AF6A7E995C76F75FABD257A"
-APP_VERSION = "1002552"
-APP_COMMIT = "9e02b9abfd07fe04508ab8e1376fb203496cfede"
 MAX_EVENT_BYTES = 256 * 1024
 RAW_QUEUE_LIMIT = 64
 PAUSE_HISTOGRAM_LIMIT_MS = 2000
@@ -39,7 +35,6 @@ PAUSE_HISTOGRAM_LIMIT_MS = 2000
 _stop = False
 _diagnose = False
 _seen_types = set()
-_seen_errors = set()
 _marker = None
 _diagnose_schema = False
 _reported_commands = False
@@ -50,6 +45,8 @@ _output_broken = False
 _raw_events = queue.Queue(maxsize=RAW_QUEUE_LIMIT)
 _raw_lost = 0
 _raw_worker_broken = False
+_validator = None
+_invalid_stream = None
 _pause_count = 0
 _pause_max_ns = 0
 _pause_histogram = [0] * (PAUSE_HISTOGRAM_LIMIT_MS + 2)
@@ -504,58 +501,56 @@ def _bundle_info(executable):
     return info
 
 
-def _verify_process(pid):
-    executable = _executable_path(pid)
-    info = _bundle_info(executable)
-    if info.get("CFBundleVersion") != APP_VERSION or info.get("SkydiveCommitSHA") != APP_COMMIT:
-        raise RuntimeError("unsupported Skydive build")
-    if _sha256(executable) != APP_SHA256 or _sha256(_framework_path(executable)) != WEBRTC_SHA256:
-        raise RuntimeError("Skydive or LiveKitWebRTC hash differs from the inspected build")
-    return executable
+def _file_identity(path):
+    stat = path.stat()
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def _image_pair(executable):
+    return _file_identity(executable), _file_identity(_framework_path(executable))
 
 
 def _discover_plan(executable):
-    plan = resolve(executable, _framework_path(executable))
-    if (plan.app_uuid, plan.framework_uuid) != (APP_UUID, WEBRTC_UUID):
-        raise RuntimeError("discovered image UUIDs differ from the inspected build")
-    return plan
+    """Resolve only authenticated, unchanged images, before starting LLDB."""
+    identity = _image_pair(executable)
+    framework = verify_bundle(executable)
+    info = _bundle_info(executable)
+    plan = resolve(executable, framework)
+    if plan.framework_path != framework or _image_pair(executable) != identity:
+        raise RuntimeError("Skydive changed during discovery")
+    return plan, identity, info
+
+
+def _check_running(pid, executable, plan, identity):
+    """Recheck the PID and mappings immediately before debugger attachment."""
+    verify_running(pid, executable, plan.framework_path)
+    if (_executable_path(pid) != executable
+            or _framework_path(executable).resolve(strict=True) != plan.framework_path
+            or _image_pair(executable) != identity):
+        raise RuntimeError("Skydive or its loaded files changed before attachment")
 
 
 def _inspect_bundle(bundle):
-    """Report static candidates for an update without attaching or trusting them."""
     executable = bundle.resolve() / "Contents/MacOS/Skydive"
-    info = _bundle_info(executable)
-    framework = _framework_path(executable)
-    plan = resolve(executable, framework)
-    app_hash, framework_hash = _sha256(executable), _sha256(framework)
+    plan, _, info = _discover_plan(executable)
     return {
         "version": info.get("CFBundleShortVersionString"),
         "build": info.get("CFBundleVersion"),
         "commit": info.get("SkydiveCommitSHA"),
-        "app_sha256": app_hash, "framework_sha256": framework_hash,
+        "app_sha256": _sha256(executable), "framework_sha256": _sha256(plan.framework_path),
         "app_uuid": plan.app_uuid, "framework_uuid": plan.framework_uuid,
         "getter_offset": hex(plan.getter_offset), "caller_offset": hex(plan.caller_offset),
-        "matches_live_pins": (
-            info.get("CFBundleVersion") == APP_VERSION and info.get("SkydiveCommitSHA") == APP_COMMIT
-            and (app_hash, framework_hash) == (APP_SHA256, WEBRTC_SHA256)
-            and (plan.app_uuid, plan.framework_uuid) == (APP_UUID, WEBRTC_UUID)
-        ),
+        "signatures_verified": True, "hooks_verified": True,
+        "runtime_events": "unchecked",
     }
 
 
 def _discover_pid():
-    result = subprocess.run(["pgrep", "-x", "Skydive"], capture_output=True, text=True)
-    matches = []
-    for line in result.stdout.splitlines():
-        pid = int(line)
-        try:
-            _verify_process(pid)
-        except (OSError, RuntimeError, ValueError):
-            continue
-        matches.append(pid)
+    result = subprocess.run(["/usr/bin/pgrep", "-x", "Skydive"], capture_output=True, text=True)
+    matches = result.stdout.splitlines()
     if len(matches) != 1:
-        raise RuntimeError("expected one running inspected Skydive process; pass --pid")
-    return matches[0]
+        raise RuntimeError("expected one running Skydive process; use --pid to select one")
+    return int(matches[0])
 
 
 def _read(process, address, size):
@@ -568,105 +563,108 @@ def _read(process, address, size):
 
 def _capture_event_bytes(frame, expected_return):
     """Only read NSData arguments from the receive helper's call to data."""
-    if frame.FindRegister("lr").GetValueAsUnsigned(0) != expected_return:
+    caller = frame.FindRegister("lr").GetValueAsUnsigned(0)
+    if not caller:
+        raise ValueError("missing return address")
+    if caller != expected_return:
         return None
-    size = frame.FindRegister("x3").GetValueAsUnsigned(0)
+    size = frame.FindRegister("x3").GetValueAsUnsigned(0xffffffffffffffff)
+    if size == 0xffffffffffffffff:
+        raise ValueError("unreadable event length")
     if not 0 < size <= MAX_EVENT_BYTES:
         return None
     address = frame.FindRegister("x2").GetValueAsUnsigned(0)
     if not address:
-        return None
+        raise ValueError("missing pointer for nonempty event")
     return _read(frame.GetThread().GetProcess(), address, size)
 
 
 def _process_event_bytes(payload):
     """Decode and emit one copied message after the target has resumed."""
-    global _stop, _reported_commands
-    try:
-        event = json.loads(payload)
-        if not isinstance(event, dict):
-            return
-        kind = event.get("type")
-        if _diagnose and kind not in _seen_types:
-            _seen_types.add(kind)
-            print("event type: {}".format(kind), file=sys.stderr, flush=True)
-        if kind == "session.created":
-            _id_tokens.clear()
-            _command_history.clear()
-            _trace_fragments.clear()
-        if _trace_updates:
-            _queue_event_trace(event)
-        if kind == "computer.commands" and _marker:
-            updates = event.get("updates")
-            for update in updates if isinstance(updates, list) else []:
-                summary = _command_summary(update)
-                if summary is not None:
-                    _command_history.append(summary)
-        if kind == "computer.commands" and _trace_updates:
-            updates = event.get("updates")
-            for update in updates if isinstance(updates, list) else []:
-                _queue_trace(update)
-        if _marker or _diagnose_schema:
-            matches, types = _inspect_values(event)
-            if matches:
-                print("marker paths in {}: {}".format(kind, json.dumps(matches)),
-                      file=sys.stderr, flush=True)
-                if kind == "computer.commands":
-                    updates = event.get("updates")
-                    for index, update in enumerate(updates if isinstance(updates, list) else []):
-                        if not any(path.startswith("updates[{}].".format(index)) for path in matches):
-                            continue
-                        if not isinstance(update, dict):
-                            continue
-                        command = update.get("command")
-                        command = command if isinstance(command, dict) else {}
-                        metadata = {
-                            "index": index,
-                            "op": _safe_enum(update.get("op")),
-                            "command_type": _safe_enum(command.get("type")),
-                            "tool": _safe_enum(command.get("tool")),
-                            "has_update_id": "id" in update,
-                            "has_command_id": "command_id" in update or "command_id" in command,
-                        }
-                        print("marker command metadata: {}".format(json.dumps(metadata)),
-                              file=sys.stderr, flush=True)
-                        matched_id = _command_summary(update)["id_token"]
-                        if matched_id is not None:
-                            history = [entry for entry in _command_history
-                                       if entry["id_token"] == matched_id]
-                            print("marker command sequence: {}".format(json.dumps(history)),
-                                  file=sys.stderr, flush=True)
-            if _diagnose_schema and kind == "computer.commands" and not _reported_commands:
-                _reported_commands = True
+    global _reported_commands
+    was_confirmed = _validator.confirmed
+    event = _validator.decode(payload)
+    kind = event["type"]
+    if not _validator.confirmed:
+        # Keep session resets, cancellations and in-progress commands in order.
+        # Publish nothing until a complete task or text1 validates the stream.
+        _responses.feed(event)
+        return
+    if not was_confirmed:
+        _trace_output.put_nowait("inkfall: runtime event format verified")
+    if _diagnose and kind not in _seen_types:
+        _seen_types.add(kind)
+        print("event type: {}".format(kind), file=sys.stderr, flush=True)
+    if kind == "session.created":
+        _id_tokens.clear()
+        _command_history.clear()
+        _trace_fragments.clear()
+    if _trace_updates:
+        _queue_event_trace(event)
+    if kind == "computer.commands" and _marker:
+        updates = event.get("updates")
+        for update in updates if isinstance(updates, list) else []:
+            summary = _command_summary(update)
+            if summary is not None:
+                _command_history.append(summary)
+    if kind == "computer.commands" and _trace_updates:
+        updates = event.get("updates")
+        for update in updates if isinstance(updates, list) else []:
+            _queue_trace(update)
+    if _marker or _diagnose_schema:
+        matches, types = _inspect_values(event)
+        if matches:
+            print("marker paths in {}: {}".format(kind, json.dumps(matches)),
+                  file=sys.stderr, flush=True)
+            if kind == "computer.commands":
                 updates = event.get("updates")
-                updates = updates if isinstance(updates, list) else []
-                update_keys = sorted({_safe_field(key) for update in updates if isinstance(update, dict)
-                                      for key in update.keys()})
-                command_keys = set()
-                for update in updates:
-                    if isinstance(update, dict) and isinstance(update.get("command"), dict):
-                        command_keys.update(_safe_field(key) for key in update["command"].keys())
-                print("computer.commands keys: {}".format(
-                    json.dumps([_safe_field(key) for key in event.keys()])),
-                    file=sys.stderr, flush=True)
-                print("computer.commands update keys: {} command keys: {}".format(
-                    json.dumps(update_keys), json.dumps(sorted(command_keys))), file=sys.stderr, flush=True)
-                print("computer.commands nested types: {}".format(json.dumps(types)),
-                      file=sys.stderr, flush=True)
-        for response in _responses.feed(event):
-            _emit(response)
-    except Exception as error:
-        # A malformed or unrelated packet must not stop later messages.
-        # Never print raw event bytes or text.
-        kind = type(error).__name__
-        if _diagnose and kind not in _seen_errors:
-            _seen_errors.add(kind)
-            print("ignored event error: {}".format(kind), file=sys.stderr, flush=True)
+                for index, update in enumerate(updates if isinstance(updates, list) else []):
+                    if not any(path.startswith("updates[{}].".format(index)) for path in matches):
+                        continue
+                    if not isinstance(update, dict):
+                        continue
+                    command = update.get("command")
+                    command = command if isinstance(command, dict) else {}
+                    metadata = {
+                        "index": index,
+                        "op": _safe_enum(update.get("op")),
+                        "command_type": _safe_enum(command.get("type")),
+                        "tool": _safe_enum(command.get("tool")),
+                        "has_update_id": "id" in update,
+                        "has_command_id": "command_id" in update or "command_id" in command,
+                    }
+                    print("marker command metadata: {}".format(json.dumps(metadata)),
+                          file=sys.stderr, flush=True)
+                    matched_id = _command_summary(update)["id_token"]
+                    if matched_id is not None:
+                        history = [entry for entry in _command_history
+                                   if entry["id_token"] == matched_id]
+                        print("marker command sequence: {}".format(json.dumps(history)),
+                              file=sys.stderr, flush=True)
+        if _diagnose_schema and kind == "computer.commands" and not _reported_commands:
+            _reported_commands = True
+            updates = event.get("updates")
+            updates = updates if isinstance(updates, list) else []
+            update_keys = sorted({_safe_field(key) for update in updates if isinstance(update, dict)
+                                  for key in update.keys()})
+            command_keys = set()
+            for update in updates:
+                if isinstance(update, dict) and isinstance(update.get("command"), dict):
+                    command_keys.update(_safe_field(key) for key in update["command"].keys())
+            print("computer.commands keys: {}".format(
+                json.dumps([_safe_field(key) for key in event.keys()])),
+                file=sys.stderr, flush=True)
+            print("computer.commands update keys: {} command keys: {}".format(
+                json.dumps(update_keys), json.dumps(sorted(command_keys))), file=sys.stderr, flush=True)
+            print("computer.commands nested types: {}".format(json.dumps(types)),
+                  file=sys.stderr, flush=True)
+    for response in _responses.feed(event):
+        _emit(response)
 
 
 def _process_raw_events():
     """Preserve receive order while parsing and diagnostics run off the stop path."""
-    global _stop, _raw_worker_broken, _raw_lost
+    global _stop, _raw_worker_broken, _raw_lost, _invalid_stream
     while True:
         packet = _raw_events.get()
         if packet is None:
@@ -674,12 +672,12 @@ def _process_raw_events():
         try:
             payload, error_kind = packet
             if error_kind is not None:
-                if _diagnose and error_kind not in _seen_errors:
-                    _seen_errors.add(error_kind)
-                    print("ignored event error: {}".format(error_kind),
-                          file=sys.stderr, flush=True)
-            else:
-                _process_event_bytes(payload)
+                raise InvalidStream("unreadable event")
+            _process_event_bytes(payload)
+        except InvalidStream as error:
+            _invalid_stream = str(error)
+            _stop = True
+            return
         except Exception:
             _raw_worker_broken = True
             _raw_lost += 1
@@ -805,8 +803,9 @@ def _stop_watchdog(watchdog):
         watchdog.wait(timeout=2)
 
 
-def _run(pid, executable, test_symbol=None, watchdog=None, *, test_return_symbol=None, plan=None):
-    global _lost_final, _trace_dropped, _raw_lost, _raw_worker_broken, _stop
+def _run(pid, executable, test_symbol=None, watchdog=None, *, test_return_symbol=None,
+         plan=None, identity=None):
+    global _lost_final, _trace_dropped, _raw_lost, _raw_worker_broken, _stop, _validator
     if plan is None and not (test_symbol and test_return_symbol):
         raise RuntimeError("missing verified capture plan")
     _load_lldb()
@@ -824,6 +823,12 @@ def _run(pid, executable, test_symbol=None, watchdog=None, *, test_return_symbol
             return
         if watchdog is not None and watchdog.poll() is not None:
             raise RuntimeError("independent stall watchdog exited before attach")
+        if test_symbol is None:
+            _check_running(pid, executable, plan, identity)
+            if _stop:
+                return
+            if watchdog is None or watchdog.poll() is not None:
+                raise RuntimeError("independent stall watchdog unavailable before attach")
         process = target.AttachToProcessWithID(debugger.GetListener(), pid, error)
         if not error.Success() or not process.IsValid():
             raise RuntimeError("LLDB attach failed: {}".format(error.GetCString()))
@@ -847,6 +852,7 @@ def _run(pid, executable, test_symbol=None, watchdog=None, *, test_return_symbol
         writer.start()
         trace_writer = threading.Thread(target=_write_trace, name="inkfall-stderr", daemon=True)
         trace_writer.start()
+        _validator = EventValidator()
         raw_worker = threading.Thread(target=_process_raw_events, name="inkfall-capture", daemon=True)
         raw_worker.start()
         stale = _lldb.SBEvent()
@@ -859,6 +865,7 @@ def _run(pid, executable, test_symbol=None, watchdog=None, *, test_return_symbol
         attach_setup_ms = (time.monotonic_ns() - attached_ns) / 1_000_000
         _trace_output.put_nowait("listening to Skydive PID {}".format(pid))
         while not _stop:
+            _validator.check_deadline()
             if watchdog is not None and watchdog.poll() is not None:
                 if process.GetState() in (_lldb.eStateExited, _lldb.eStateDetached):
                     break
@@ -958,6 +965,8 @@ def _run(pid, executable, test_symbol=None, watchdog=None, *, test_return_symbol
         _report_pauses()
         _lldb.SBDebugger.Destroy(debugger)
         _lldb.SBDebugger.Terminate()
+    if _invalid_stream:
+        raise RuntimeError(f"runtime event validation failed: {_invalid_stream}")
     if _raw_lost or _raw_worker_broken:
         raise RuntimeError("capture queue overflowed or failed to drain")
 
@@ -980,8 +989,8 @@ def main():
     args = parser.parse_args()
     if args.discover and args.pid is not None:
         parser.error("--discover takes a bundle path, omit --pid")
-    if args.pid is not None and args.pid <= 0:
-        parser.error("--pid must be positive")
+    if args.pid is not None and not 0 < args.pid <= 2**31 - 1:
+        parser.error("--pid must be a positive process ID")
     _diagnose = args.diagnose
     _diagnose_schema = args.diagnose_schema
     _marker = args.marker
@@ -993,16 +1002,17 @@ def main():
             print(json.dumps(_inspect_bundle(args.discover), indent=2))
             return 0
         pid = args.pid or _discover_pid()
-        executable = _verify_process(pid)
-        plan = _discover_plan(executable)
+        executable = _executable_path(pid)
+        preflight = _discover_plan(executable)
         if _stop:
             return 0
+        plan, identity, _ = preflight
         if _diagnose:
             print(f"inkfall: getter +{plan.getter_offset:#x}, receive return +{plan.caller_offset:#x}",
                   file=sys.stderr, flush=True)
         watchdog = _start_watchdog(pid)
         try:
-            _run(pid, executable, watchdog=watchdog, plan=plan)
+            _run(pid, executable, watchdog=watchdog, plan=plan, identity=identity)
         finally:
             _stop_watchdog(watchdog)
         if (_lost_final or _output_broken or _trace_dropped or _trace_broken
