@@ -45,10 +45,14 @@ select an adapter.
     └── speak
 ```
 
-Discovery reads metadata without launching third-party programs. The
-selection lasts for this app session. To uninstall an adapter, move its
-folder out and reopen the menu. If the selected manifest changes or
-disappears, Inkfall disconnects and asks you to select a voice again.
+Discovery reads metadata without launching third-party programs. Inkfall
+remembers the selected adapter and its options across launches. If you
+enable **Auto-connect**, an unchanged player can start automatically
+when Inkfall reconnects to Skydive.
+
+To uninstall an adapter, move its folder out and reopen the menu. A change
+to the install location, manifest or `speak` file metadata invalidates the
+saved selection. Check the updated player and reselect it under **Voice**.
 
 > [!IMPORTANT]
 > Only select adapters you trust. A player is an executable running under

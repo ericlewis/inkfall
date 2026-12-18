@@ -90,7 +90,12 @@ directly to the selected speech adapter. `--pipe` exposes that same output
 on stdout.
 
 The [menu app](../menu/InkfallApp.swift) watches the list of running
-applications. When you connect, it starts a private [Swift service](../cmd/inkfall/Session.swift)
+applications. When you first connect with a restored ElevenLabs voice,
+the menu retrieves the key from Keychain before starting capture. It
+reuses that key in memory while ElevenLabs stays selected. If Keychain
+access fails, Inkfall uses the configured macOS fallback or stays
+disconnected if fallback is off.
+Once the player is ready to configure, the app starts a private [Swift service](../cmd/inkfall/Session.swift)
 for the selected PID. The app sends settings over stdin and receives status
 over stdout. No socket, login item, or system service is installed.
 
@@ -98,6 +103,11 @@ Changing voices replaces only the speech process. Changing barge-in controls
 whether new requests reach the player. **Stop Speaking** stops the player
 and skips lines until the next request. Closing the control pipe tells the
 service to stop audio and detach.
+
+If the selected player fails, the service can start a fallback macOS
+voice on the existing capture connection. It drops pending audio and
+never forwards the cloud key to the fallback. This does not retry a
+failed capture or bypass any attachment checks.
 
 ## Measure early sentences
 

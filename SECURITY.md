@@ -32,20 +32,30 @@ copies of the Skydive binaries.
   building. Voca playback works offline.
 - **Cloud speech and custom adapters.** Selecting ElevenLabs sends
   completed lines to its API. Stopping playback cannot recall text that
-  has already been sent. Check what a custom adapter stores or transmits.
+  has already been sent. The menu remembers the last applied selection.
+  With **Auto-connect** on, Inkfall can resume sending replies to that
+  player automatically after a restart. Switch to a local voice or disable
+  **Auto-connect** before quitting to prevent this.
 - **Drop-in adapters.** Discovery reads the manifest without running the
   executable. Once selected, a third-party adapter runs as your user and
   receives reply text. Only install trusted programs. The reduced process
-  environment does not sandbox them or restrict network access.
+  environment does not sandbox them or restrict network access. The menu
+  checks a saved fingerprint of the installation path, manifest and
+  executable metadata before reusing a drop-in. This can detect changes
+  but cannot authenticate a publisher or verify other files the player loads.
+- **Fallback and alerts.** A fallback uses only a macOS voice on this
+  Mac. Notifications use fixed messages and exclude reply text, prompts,
+  voice names, diagnostic output and credentials. Both features start off.
 - **Credentials.** The menu automatically stores your ElevenLabs key in
   macOS Keychain after a successful voice lookup or when you apply a manual
   voice ID. **Load Voices** sends the key to ElevenLabs to retrieve the
   account’s voice list. The lookup sends no reply text or search terms.
-  macOS may ask to authorize Keychain access again after a local rebuild.
+  Voice IDs, display names and adapter settings go in local preferences.
+  The API key stays out of those preferences. macOS may ask to authorize
+  Keychain access again after a local rebuild.
   **Forget Key** removes Inkfall’s local copy. It doesn’t revoke the
   credential at ElevenLabs. The standalone CLI reads the key from
-  `ELEVENLABS_API_KEY`. Keep it out of
-  command arguments, example files and reports. If a key leaks, revoke
-  it with the provider.
+  `ELEVENLABS_API_KEY`. Keep it out of command arguments, example files
+  and reports. If a key leaks, revoke it with the provider.
 
 For a routine playback or setup problem, see [Contributing](CONTRIBUTING.md).

@@ -35,7 +35,7 @@ Inkfall takes no screenshots, uses no OCR and leaves Skydive.app untouched.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/menu-dark.png">
-  <img align="right" src="assets/menu-light.png" width="302" alt="Inkfall menu preview with Samantha selected, barge-in on, and automatic connection off">
+  <img align="right" src="assets/menu-light.png" width="260" alt="Inkfall menu with Samantha selected, barge-in on, fallback and notifications off">
 </picture>
 
 **Choose a voice.** Listen locally with macOS or [Voca](#voca), or
@@ -93,14 +93,24 @@ with Skydive closed.
 
 ## Menu bar
 
+Inkfall remembers the last player and voice you chose, along with the
+model, speed, streaming mode and adapter options. With **Auto-connect**
+on, that player receives new replies as soon as Inkfall reconnects.
+Otherwise, click **Connect** to start. The CLI uses its own flags.
+
+Upgrading from a build that only remembered local voices? Select your
+ElevenLabs or drop-in voice once so Inkfall can remember it next time.
+
 | Control | What happens |
 | --- | --- |
 | **Voice** | Choose **System Default**, **Mac Voices**, **Local Models**, **Drop-in Adapters** or **ElevenLabs…**. Switching voices stops the previous voice and clears its queue. Capture stays connected. |
+| **Fallback voice** | Off by default. Choose **System Default** or a named macOS voice to keep hearing new lines if the preferred player fails. |
 | **Speed** | Appears for engines with speed control. Voca supports 0.8× to 1.5×. A change stops current playback and applies to the next line. |
 | **Options → Configure** | Choose **Stream chunks** or a setting the selected adapter provides. Changing an option restarts the player and keeps capture connected. |
 | **Barge-in** | On by default for supported players. A new request stops speech and clears queued lines. Changing this switch leaves the current playback alone. |
 | **Stop Speaking** | Silence the rest of this reply. Speech resumes with the next request, even if barge-in is off. |
 | **Auto-connect** | Off by default. Enable it to connect when one Skydive instance is running. Inkfall disconnects when that instance quits. |
+| **Notifications** | Off by default. Enable macOS alerts for connection errors, playback failures and fallback activation. |
 
 Skydive tells Inkfall when it registers a new request. For spoken requests
 there’s a delay while Skydive processes your speech. Inkfall never opens
@@ -108,6 +118,19 @@ the microphone.
 
 If several copies of Skydive are open, **Connect** lets you pick a process.
 After a manual disconnect, use **Connect** to resume or reopen Skydive.
+
+### If a voice fails
+
+When the menu says **Using fallback voice**, the selected macOS voice
+reads new lines. Inkfall drops the failed player’s queue and keeps your
+preferred voice saved. Disconnect and reconnect to retry that voice.
+Turning **Fallback voice** off while it’s in use disconnects Inkfall.
+The session also ends if the fallback fails or capture stops.
+
+The first time you enable **Notifications**, macOS asks for permission.
+If you declined, allow alerts in **System Settings → Notifications → Inkfall**,
+then turn **Notifications** back on in Inkfall. The menu still shows
+errors when notifications are off.
 
 ## Voice engines
 
@@ -159,9 +182,15 @@ comes from your ElevenLabs account. Inkfall searches it locally. If your key
 can synthesize speech but can’t list voices, choose **Enter ID manually**.
 That path saves the key when you click **Use ElevenLabs**.
 
-After a restart, choose ElevenLabs again to use the saved key. The menu
-starts with a local voice. **Forget Key** removes the Keychain entry and
-switches active ElevenLabs playback to macOS. The CLI uses
+If ElevenLabs was your last choice, Inkfall restores the voice by ID and
+reads its key from Keychain on the first connection after relaunch. You
+don’t have to load the voice list again. If Keychain access fails, Inkfall
+uses your [fallback voice](#if-a-voice-fails) if configured. Otherwise it
+stays disconnected.
+
+If you load voices with a replacement key, click **Use ElevenLabs** to
+save a voice for that key. **Forget Key** removes the Keychain entry and
+switches the selected ElevenLabs voice to macOS. The CLI uses
 `ELEVENLABS_API_KEY` and accepts a voice ID through `--voice` or
 `ELEVENLABS_VOICE_ID`.
 
@@ -242,11 +271,11 @@ to attach. Once attached, it checks the event format before forwarding text.
 
 ## Privacy and safety
 
-Inkfall keeps no reply history. The menu remembers your Mac or Voca
-selection, **Barge-in** and **Auto-connect**. Drop-in selections last
-only for the current app session. Discovery reads manifests without
-starting players. A selected drop-in runs under your account and can
-store or transmit replies.
+Inkfall keeps no reply history. The menu saves voice preferences locally
+and keeps the ElevenLabs key in Keychain. If you leave ElevenLabs selected
+with **Auto-connect** on, future replies can go to ElevenLabs automatically.
+Discovery reads manifests without starting players. A selected drop-in
+runs under your account and can store or transmit replies.
 
 The request event omits your prompt, but the answer can repeat information
 you gave Skydive.
@@ -269,6 +298,9 @@ See the [security policy](SECURITY.md) for details and private reporting.
 - **A drop-in is missing.** Run `./run.sh --list-engines` and check stderr
   for skipped folders. Check the [manifest requirements](docs/adapters.md#describe-voices-and-options),
   then reopen the menu. No rebuild is needed.
+- **The previous player changed.** Inkfall won’t start a saved drop-in
+  that moved, changed or disappeared. Check the installation before
+  selecting it again. A configured fallback can handle playback meanwhile.
 - **You see replies but hear nothing.** Check the mute status and
   [test the player separately](docs/adapters.md#try-a-line-without-skydive).
 

@@ -5,6 +5,9 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 
 ## What it does
 
+- Adds a menu option to use a macOS voice when the preferred player fails.
+  Optional macOS notifications report errors and fallback activation.
+  Both settings start off. The fallback never replaces the saved preference.
 - Adds a [silent sentence study](docs/capture.md#measure-early-sentences)
   that compares two draft prefixes with the completed text and measures
   possible lead time. It never starts a voice adapter or changes normal
@@ -23,9 +26,11 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
   with `./menu.sh` on Apple silicon with Xcode 27. The deployment target
   is macOS 14. Building from source requires a Mac that can run
   [Xcode 27](https://developer.apple.com/xcode/system-requirements).
-- Watches for Skydive opening and closing. Auto-connect is opt-in. The menu
-  remembers the two switches and the local voice. Cloud and drop-in players
-  must be selected again after relaunch.
+- Restores the last menu player, voice, model, speed, options and streaming
+  mode. Auto-connect stays opt-in. For ElevenLabs, Inkfall waits for the
+  saved Keychain credential before starting capture. Changed or missing
+  drop-ins require a fresh selection. Users upgrading from a local-only
+  preference record need to pick their cloud or drop-in voice once.
 - Adds optional [Tiny Voca and Micro Voca](adapters/voca/README.md) for
   on-device English speech. `--list-engines` shows installation status and
   Voca’s models, voice IDs and speed range. Use `say -v '?'` for installed
@@ -56,6 +61,14 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 
 ## Validation
 
+- Menu lifecycle tests cover restoring ElevenLabs before the first
+  playback configuration, denied or delayed Keychain access, local voice
+  migration and detecting a drop-in replacement. They also check that
+  canceling voice selection after replacing the key cannot pair the new
+  key with a restored voice from the previous account. The service tests simulate
+  a failed player and verify that the local fallback uses the same capture
+  connection. Tests substitute credentials, notification delivery and
+  playback processes.
 - Synthetic sentence tests cover corrections, cancellations, punctuation,
   same-packet timing and metadata-only output. A live 30–50 reply study
   and time-to-first-audio measurements remain outstanding.
