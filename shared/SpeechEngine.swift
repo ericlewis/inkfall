@@ -1,5 +1,15 @@
 import Foundation
 
+// A private menu-service pipe carries these two fixed messages only.
+enum PlaybackSignal {
+    private static let enabled = ProcessInfo.processInfo.environment["INKFALL_PLAYBACK_EVENTS"] == "1"
+
+    static func set(_ active: Bool) {
+        guard enabled else { return }
+        try? FileHandle.standardOutput.write(contentsOf: Data((active ? "speaking\n" : "quiet\n").utf8))
+    }
+}
+
 // Bundled voices and data-only manifests use the same selection rules.
 struct SpeechEngine: Identifiable, Equatable {
     struct Choice: Identifiable, Equatable, Codable {

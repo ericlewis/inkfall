@@ -215,6 +215,7 @@ final class SayStream {
             return completion(.failure(SpeechError("Could not launch macOS speech.")))
         }
         active = process
+        PlaybackSignal.set(true)
         cancelled = false
         done.enter()
         DispatchQueue.global(qos: .userInitiated).async {
@@ -230,6 +231,7 @@ final class SayStream {
             }
         }
         done.notify(queue: .main) {
+            PlaybackSignal.set(false)
             self.active = nil
             if !self.cancelled, process.terminationStatus != 0 {
                 self.error = SpeechError("speech failed with status \(process.terminationStatus)")

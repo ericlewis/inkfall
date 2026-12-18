@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 final class UserDefaults {
     static let standard = UserDefaults()
@@ -10,7 +11,11 @@ final class UserDefaults {
     func removeObject(forKey key: String) { values.removeValue(forKey: key) }
 }
 
-struct LocalVoice {
+struct LocalVoice: Identifiable {
+    let name = "Samantha"
+    let locale = "en_US"
+    var id: String { name }
+
     static func installed() -> [LocalVoice] {
         precondition(!Thread.isMainThread)
         return [LocalVoice()]
@@ -35,14 +40,81 @@ struct LocalVoice {
     }
 }
 
+@MainActor final class SkydiveCompanion: ObservableObject {
+    @Published var enabled = true
+}
+
 @main @MainActor
 struct MenuTests {
+    // Measure the shared controls offscreen with the in-memory model fixtures.
+    static func voiceLayoutChecks() {
+        defer { UserDefaults.standard.values = [:] }
+        let model = MenuModel()
+        let companion = SkydiveCompanion()
+        func size(_ name: String) -> CGSize {
+            model.useElevenLabs(voice: "example-id", key: "test-only", name: name)
+            precondition(model.selectedVoice == name)
+            let view = NSHostingView(rootView: InkfallMenu(model: model, companion: companion))
+            return view.fittingSize
+        }
+
+        let compact = size("Cedar")
+        let rowan = size("Rowan — Warm, Reassuring, Calming")
+        let long = size("Avery — A calm, friendly voice for science, nature, and news")
+        precondition(compact.width == 354 && rowan == compact)
+        precondition(long.width == compact.width && long.height > compact.height)
+    }
+
     static func until(_ condition: () -> Bool, line: Int = #line) async {
         for _ in 0..<300 {
             if condition() { return }
             try? await Task.sleep(for: .milliseconds(10))
         }
         fatalError("Timeout at line \(line)")
+    }
+
+    static func previewChecks() async throws {
+        var played = 0
+        var stopped = 0
+        let sample = ElevenLabsPreview(fetch: { _ in Data([1]) }, play: { _, _ in
+            played += 1
+            return { stopped += 1 }
+        })
+        let model = MenuModel(preview: sample)
+        let voice = ElevenLabsVoice(id: "test", name: "Example", category: nil, labels: [:],
+                                    previewURL: URL(string: "https://example.invalid/sample"))
+        let choice = model.selection
+        sample.toggle(voice)
+        await until { played == 1 }
+        model.stopSpeaking()
+        precondition(stopped == 1 && !model.muted && model.selection == choice)
+        SkydiveMonitor.publish?([56])
+        model.connect(pid: 56)
+        await until { model.ready }
+        sample.toggle(voice)
+        await until { played == 2 }
+        model.stopSpeaking()
+        precondition(stopped == 2 && !model.muted)
+        sample.toggle(voice)
+        await until { played == 3 }
+        model.bargeIn = false
+        await until { model.speaking }
+        precondition(stopped == 3 && sample.state == .idle)
+        sample.toggle(voice)
+        precondition(sample.state == .idle)
+        model.bargeIn = true
+        await until { !model.speaking }
+        sample.toggle(voice)
+        await until { played == 4 }
+        model.stopSpeaking()
+        model.disconnect()
+        await until { !model.active }
+        precondition(model.selection == choice && stopped == 4)
+        let log = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/events")
+        let text = try String(contentsOf: log, encoding: .utf8)
+        precondition(!text.contains("stop_speaking") && !text.contains("elevenlabs"))
+        try FileManager.default.removeItem(at: log)
+        UserDefaults.standard.values = [:]
     }
 
     static func exerciseModel() async {
@@ -300,12 +372,13 @@ struct MenuTests {
         case "--unsafe-live": try fakeService()
         case "--exercise-menu":
             alarm(15)
+            try await previewChecks()
             try await restorationChecks()
             try await fallbackChecks()
             await exerciseModel()
         default:
             try runBundle()
-            print("Menu lifecycle tests passed")
+            print("Menu layout and lifecycle tests passed")
         }
     }
 
@@ -314,6 +387,10 @@ struct MenuTests {
     private static func runBundle() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let adapters = root.appendingPathComponent("Adapters").path
+        setenv("INKFALL_ADAPTER_DIR", adapters, 1)
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        voiceLayoutChecks()
         let contents = root.appendingPathComponent("Test Menu.app/Contents")
         let binary = contents.appendingPathComponent("MacOS/TestMenu")
         let service = contents.appendingPathComponent("Helpers/inkfall")
@@ -331,8 +408,7 @@ struct MenuTests {
         let process = Process()
         process.executableURL = binary
         process.arguments = ["--exercise-menu"]
-        process.environment = ["ELEVENLABS_API_KEY": "unused",
-                               "INKFALL_ADAPTER_DIR": root.appendingPathComponent("Adapters").path]
+        process.environment = ["ELEVENLABS_API_KEY": "unused", "INKFALL_ADAPTER_DIR": adapters]
         try process.run()
         process.waitUntilExit()
         precondition(process.terminationStatus == 0)
@@ -396,6 +472,11 @@ struct MenuTests {
                 precondition(key as? String == "test-only")
             }
             try record(command)
+            if pid == 56 {
+                let state = command["barge_in"] as? Bool == false ? "speaking" : "quiet"
+                try output.write(contentsOf: Data("{\"state\":\"listening\"}\n{\"state\":\"\(state)\"}\n".utf8))
+                continue
+            }
             if pid == 55 && command["tts"] as? String == "elevenlabs" {
                 try output.write(contentsOf: Data("{\"state\":\"fallback\"}\n".utf8))
                 continue

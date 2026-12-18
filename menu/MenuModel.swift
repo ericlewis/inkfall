@@ -15,6 +15,10 @@ final class MenuModel: ObservableObject {
     @Published private(set) var mode = "complete"
     @Published private(set) var fallbackVoice: String?
     @Published private(set) var usingFallback = false
+    let preview: ElevenLabsPreview
+    @Published private(set) var speaking = false {
+        didSet { preview.setReplyPlaying(speaking) }
+    }
     @Published private(set) var alertsEnabled: Bool
     @Published private(set) var requestingAlerts = false
     private let bundledModels: [SpeechEngine]
@@ -72,7 +76,8 @@ final class MenuModel: ObservableObject {
         }
     }
 
-    init(loadKey: (() async throws -> String)? = nil) {
+    init(preview: ElevenLabsPreview? = nil, loadKey: (() async throws -> String)? = nil) {
+        self.preview = preview ?? ElevenLabsPreview()
         self.loadKey = loadKey ?? { try await ElevenLabsKeychain.shared.load() }
         let defaults = UserDefaults.standard
         autoConnect = defaults.bool(forKey: "autoConnect")
@@ -236,6 +241,7 @@ final class MenuModel: ObservableObject {
 
     func disconnect() {
         guard active, phase != .disconnecting else { return }
+        speaking = false
         if let pendingKey {
             pendingKey.task.cancel()
             self.pendingKey = nil
@@ -249,6 +255,7 @@ final class MenuModel: ObservableObject {
     private func receive(_ state: String?) {
         // Skydive can exit before the workspace delivers its removal.
         guard let state, state != "closed" else {
+            speaking = false
             if state == nil && phase != .disconnecting {
                 report("The Skydive connection ended unexpectedly.")
             }
@@ -260,8 +267,10 @@ final class MenuModel: ObservableObject {
         }
         guard phase != .disconnecting else { return }
         switch state {
+        case "speaking": speaking = true
+        case "quiet": speaking = false
         case "listening": phase = .listening
-        case "muted": phase = .muted
+        case "muted": speaking = false; phase = .muted
         case "fallback" where fallbackVoice != nil && !usingFallback:
             activateFallback()
             phase = .listening
@@ -276,6 +285,10 @@ final class MenuModel: ObservableObject {
     }
 
     func stopSpeaking() {
+        if preview.activeID != nil {
+            preview.stop()
+            return
+        }
         guard phase == .listening else { return }
         session?.send(["type": "stop_speaking"])
     }

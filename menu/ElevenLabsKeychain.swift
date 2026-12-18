@@ -66,9 +66,13 @@ actor ElevenLabsKeychain {
         return String(decoding: data, as: UTF8.self)
     }
 
-    func save(_ key: String) throws {
+    // Before the first connection the restored voice has no in-memory key.
+    // Re-entering the same credential must not invalidate that selection.
+    @discardableResult
+    func save(_ key: String, compareSaved: Bool = false) throws -> Bool {
         let data = Data(key.utf8)
         guard valid(data) else { throw Failure("Enter a valid ElevenLabs API key.") }
+        if compareSaved, (try? load()) == key { return false }
         var entry = item
         entry[kSecValueData as String] = data
         entry[kSecAttrLabel as String] = "Inkfall ElevenLabs API key"
@@ -79,6 +83,7 @@ actor ElevenLabsKeychain {
         guard status == errSecSuccess else {
             throw Failure("Couldn’t save the ElevenLabs API key. Allow Keychain access and try again.")
         }
+        return true
     }
 
     func remove() throws {

@@ -45,8 +45,14 @@ private func fixture(_ helper: String) throws {
             let fd = open(root.appendingPathComponent("events").path, O_RDONLY)
             precondition(fd >= 0 && dup2(fd, STDIN_FILENO) == STDIN_FILENO)
             close(fd)
-            fputs("listening to Skydive PID 42\n", stderr)
-            while let line = readLine() { try FileHandle.standardOutput.write(contentsOf: Data((line + "\n").utf8)) }
+            if fault != "late-ready" { fputs("listening to Skydive PID 42\n", stderr) }
+            while let line = readLine() {
+                if fault == "late-ready" && line == "ready" {
+                    fputs("listening to Skydive PID 42\n", stderr)
+                } else {
+                    try FileHandle.standardOutput.write(contentsOf: Data((line + "\n").utf8))
+                }
+            }
         } else {
             try FileHandle.standardOutput.write(contentsOf: Data(demo.utf8))
             if env["TEST_IDLE"] != nil { sleep(8) }
@@ -62,6 +68,16 @@ private func fixture(_ helper: String) throws {
             exit(8)
         }
         while let line = readLine() {
+            if fault == "playback" {
+                precondition(env["INKFALL_PLAYBACK_EVENTS"] == "1")
+                try FileHandle.standardOutput.write(contentsOf: Data("ignore\nspeaking\nquiet\n".utf8))
+            } else if fault == "late-ready" {
+                let signal = line == request ? "quiet\n" : "speaking\n"
+                // Fill more than one pipe buffer with ignorable lines. The first
+                // signal must drain before we acknowledge it to the test driver.
+                let padding = String(repeating: String(repeating: "x", count: 240) + "\n", count: 1024)
+                try FileHandle.standardOutput.write(contentsOf: Data((signal + padding).utf8))
+            }
             try record("spoken", line)
             if cloud && fault == "cloud" { exit(0) }
             if fault == "both" { exit(9) }
@@ -470,6 +486,36 @@ private func checkFallback(_ checkout: URL) throws {
 }
 
 private func checkMenu(_ checkout: URL) throws {
+    let playback = try Menu(checkout, fault: "playback")
+    try playback.control(config)
+    try playback.send(demo.trimmingCharacters(in: .newlines))
+    try playback.expect("speaking")
+    try playback.expect("quiet")
+    try playback.end()
+
+    // A reply can reach the player before the separate diagnostics pipe
+    // announces readiness. Publish only the current state after listening.
+    for finished in [false, true] {
+        let delayed = try Menu(checkout, fault: "late-ready")
+        try delayed.sendControl(config)
+        let first = demo.trimmingCharacters(in: .newlines)
+        try delayed.send(first)
+        _ = try delayed.received(first)
+        if finished {
+            try delayed.send(request)
+            _ = try delayed.received(request)
+        }
+        try delayed.send("ready")
+        try delayed.expect("listening")
+        if !finished {
+            try delayed.expect("speaking")
+            try delayed.send(request)
+            try delayed.expect("quiet")
+        }
+        try delayed.control(disable)
+        try delayed.end()
+    }
+
     func line(_ i: Int) -> String {
         "{\"type\":\"assistant_response\",\"id\":\"line-\(i)\",\"text\":\"private-\(i)\"}"
     }

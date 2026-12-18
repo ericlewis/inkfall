@@ -1,9 +1,13 @@
 import Foundation
 
+private let preview = URL(string: "https://storage.googleapis.com/eleven-public-prod/premade/voice.mp3?tag=server-private")!
+private let cdn = URL(string: "https://cdn.elevenlabs.io/voices/voice.mp3")!
+
 // Every request, including an accidental redirect, stays inside this process.
 private final class VoiceEndpoint: URLProtocol {
     enum Reply {
         case json(String, token: String? = nil)
+        case audio(Data, type: String = "audio/mpeg", length: Int? = nil)
         case status(Int)
         case redirect
         case failure
@@ -18,20 +22,33 @@ private final class VoiceEndpoint: URLProtocol {
 
     override func startLoading() {
         let url = request.url!
-        precondition(url.scheme == "https" && url.host == "api.elevenlabs.io" && url.path == "/v2/voices")
         precondition(request.httpMethod == "GET" && request.httpBody == nil && request.httpBodyStream == nil)
-        precondition(request.value(forHTTPHeaderField: "xi-api-key") == "fake-key")
         precondition(request.value(forHTTPHeaderField: "Cookie") == nil && !url.absoluteString.contains("fake-key"))
         precondition(!Self.replies.isEmpty)
         let reply = Self.replies.removeFirst()
-        var expected = ["page_size": "100", "include_total_count": "false"]
-        if case let .json(_, token?) = reply { expected["next_page_token"] = token }
-        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
-        precondition(items.count == expected.count && items.allSatisfy { expected[$0.name] == $0.value })
-        precondition(!url.absoluteString.contains("+"))
+        if url == preview || url == cdn {
+            precondition(request.value(forHTTPHeaderField: "xi-api-key") == nil)
+            precondition(request.value(forHTTPHeaderField: "Authorization") == nil)
+        } else {
+            precondition(url.scheme == "https" && url.host == "api.elevenlabs.io" && url.path == "/v2/voices")
+            precondition(request.value(forHTTPHeaderField: "xi-api-key") == "fake-key")
+            var expected = ["page_size": "100", "include_total_count": "false"]
+            if case let .json(_, token?) = reply { expected["next_page_token"] = token }
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
+            precondition(items.count == expected.count && items.allSatisfy { expected[$0.name] == $0.value })
+            precondition(!url.absoluteString.contains("+"))
+        }
 
         let code: Int, body: String
         switch reply {
+        case let .audio(bytes, type, length):
+            var headers = ["Content-Type": type]
+            if let length { headers["Content-Length"] = String(length) }
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers)!
+            client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client!.urlProtocol(self, didLoad: bytes)
+            client!.urlProtocolDidFinishLoading(self)
+            return
         case let .json(json, _): code = 200; body = json
         case let .status(status): code = status; body = "server-private fake-key"
         case .redirect:
@@ -49,6 +66,12 @@ private final class VoiceEndpoint: URLProtocol {
             return
         case let .wait(continuation):
             waiting = continuation
+            if url == preview {
+                let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                               headerFields: ["Content-Type": "audio/mpeg"])!
+                client!.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client!.urlProtocol(self, didLoad: Data([1]))
+            }
             continuation.yield(true)
             return
         }
@@ -90,6 +113,57 @@ struct ElevenLabsVoicesTests {
             precondition(message.contains(reason), message)
             precondition(!message.contains("server-private") && !message.contains("fake-key"))
         }
+    }
+
+    private static func sample(_ replies: [VoiceEndpoint.Reply], at url: URL = preview) async throws -> Data {
+        VoiceEndpoint.replies = replies
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [VoiceEndpoint.self]
+        config.httpAdditionalHeaders = ["xi-api-key": "fake-key", "Authorization": "fake-key", "Cookie": "fake-key"]
+        defer { precondition(VoiceEndpoint.replies.isEmpty) }
+        return try await ElevenLabsVoices.sample(at: url, configuration: config)
+    }
+
+    private static func rejectsPreview(_ replies: [VoiceEndpoint.Reply], at url: URL = preview,
+                                       reason: String = "preview") async {
+        do {
+            _ = try await sample(replies, at: url)
+            preconditionFailure("Expected preview rejection")
+        } catch {
+            let message = error.localizedDescription
+            precondition(message.contains(reason) && !message.contains("fake-key") && !message.contains("server-private"))
+        }
+    }
+
+    private static func checkPreviews() async throws {
+        let list = #"""
+        {"voices":[{"voice_id":"one","preview_url":"\#(preview.absoluteString)"},
+                   {"voice_id":"two","preview_url":"\#(cdn.absoluteString)"},
+                   {"voice_id":"missing"},{"voice_id":"null","preview_url":null},
+                   {"voice_id":"invalid","preview_url":{"url":"broken"}},
+                   {"voice_id":"bad","preview_url":"not a URL"},
+                   {"voice_id":"untrusted","preview_url":"https://other.invalid/example.mp3"}],
+         "has_more":false}
+        """#
+        let voices = try await load([.json(list)])
+        precondition(voices.map(\.previewURL) == [preview, cdn, nil, nil, nil, nil, nil])
+        let audio = Data([0x49, 0x44, 0x33, 0x04, 0x00])
+        let short = try await sample([.audio(audio)])
+        let binary = try await sample([.audio(audio, type: "application/octet-stream")], at: cdn)
+        precondition(short == audio && binary == audio)
+        for url in ["http://elevenlabs.io/file", "https://elevenlabs.io.other.invalid/file",
+                    "https://evilelevenlabs.io/file", "https://user:pass@elevenlabs.io/file",
+                    "https://cdn.elevenlabs.io:8080/file", "https://storage.googleapis.com/other/file",
+                    "https://storage.googleapis.com/eleven-public-prod/%2e%2e%2Fother/file"] {
+            await rejectsPreview([], at: URL(string: url)!)
+        }
+        for reply: VoiceEndpoint.Reply in [.redirect, .status(404), .failure, .audio(Data()),
+                                            .audio(audio, type: "text/html")] {
+            await rejectsPreview([reply])
+        }
+        let over = (4 << 20) + 1
+        await rejectsPreview([.audio(audio, length: over)], reason: "too large")
+        await rejectsPreview([.audio(Data(count: over))], reason: "too large")
     }
 
     static func main() async throws {
@@ -137,8 +211,18 @@ struct ElevenLabsVoicesTests {
                   token: index == 0 ? nil : String(index))
         }, "too large")
 
+        try await checkPreviews()
+        try await checkCancellation(preview: false)
+        try await checkCancellation(preview: true)
+        print("ElevenLabs voice lookup and preview tests passed")
+    }
+
+    private static func checkCancellation(preview: Bool) async throws {
         let (events, signal) = AsyncStream<Bool>.makeStream()
-        let task = Task { try await load([.wait(signal)]) }
+        let task = Task {
+            if preview { _ = try await sample([.wait(signal)]) }
+            else { _ = try await load([.wait(signal)]) }
+        }
         var iterator = events.makeAsyncIterator()
         let started = await iterator.next()
         precondition(started == true)
@@ -149,6 +233,5 @@ struct ElevenLabsVoicesTests {
         } catch is CancellationError {}
         let stopped = await iterator.next()
         precondition(stopped == false)
-        print("ElevenLabs voice lookup tests passed")
     }
 }

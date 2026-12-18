@@ -66,6 +66,7 @@ final class Session {
     private var bargeIn = true
     private var muted = false
     private var listening = false
+    private var speaking = false
     private var capture: Child?
     private var speaker: Child?
     private var input: FileHandle?
@@ -107,9 +108,10 @@ final class Session {
             let diagnostics = Pipe()
             process.standardError = diagnostics
             readLines(diagnostics.fileHandleForReading, limit: 65536) { data in
-                if data.starts(with: "listening to Skydive PID ".utf8) {
+                if !self.listening, data.starts(with: "listening to Skydive PID ".utf8) {
                     self.listening = true
                     self.status()
+                    if self.speaking { self.sendStatus("speaking") }
                 }
             }
             readLines(pipe.fileHandleForReading, limit: 2 << 20) { try self.forward($0) }
@@ -131,6 +133,13 @@ final class Session {
     private func startSpeaker(_ pipe: Pipe = Pipe()) throws {
         let process = try tools.speaker(options, key: key)
         process.standardInput = pipe
+        // The service owns this channel. Third-party stdout is never treated
+        // as status and CLI output (including raw PCM) stays unchanged.
+        let feedback = options.service && options.selection?.engine.directory == nil ? Pipe() : nil
+        if let feedback {
+            process.environment?["INKFALL_PLAYBACK_EVENTS"] = "1"
+            process.standardOutput = feedback
+        }
         speaker = try Child(process) { child in
             guard self.speaker?.process === child else { return }
             if self.options.service {
@@ -145,6 +154,13 @@ final class Session {
             }
         }
         if options.service { input = pipe.fileHandleForWriting }
+        if let feedback {
+            readLines(feedback.fileHandleForReading, limit: 256) { [weak process] line in
+                guard let process, self.speaker?.process === process else { return }
+                if line.elementsEqual("speaking".utf8) { self.playback(true) }
+                if line.elementsEqual("quiet".utf8) { self.playback(false) }
+            }
+        }
     }
 
     private func startMenuSpeaker() throws {
@@ -260,10 +276,22 @@ final class Session {
         }
     }
 
+    private func playback(_ active: Bool) {
+        // The player can start and finish before capture's separate diagnostic
+        // pipe announces readiness. Keep only its latest state until then.
+        guard !stopping, speaking != active else { return }
+        speaking = active
+        if listening { sendStatus(active ? "speaking" : "quiet") }
+    }
+
     private func status() {
         guard listening else { return }
         let state = reportFallback ? "fallback" : (muted ? "muted" : "listening")
         reportFallback = false
+        sendStatus(state)
+    }
+
+    private func sendStatus(_ state: String) {
         do { try FileHandle.standardOutput.write(contentsOf: Data("{\"state\":\"\(state)\"}\n".utf8)) }
         catch { shutdown(0) }
     }
@@ -271,6 +299,7 @@ final class Session {
     private func stopSpeaker() {
         guard let process = speaker else { return }
         speaker = nil
+        playback(false)
         input = nil
         process.stop(grace: 1, includeChildren: true)
     }

@@ -42,7 +42,8 @@ test-debugger: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 test-livekit: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 	@$(BUILD)/DebuggerTests livekit
 
-TESTS = AdapterTests DiscoveryTests EventTests SentenceStudyTests LauncherTests SayTests ElevenLabsTests ElevenLabsVoicesTests ElevenLabsKeychainTests VoiceTests MonitorTests MenuTests WatchdogTests
+TESTS = AdapterTests DiscoveryTests EventTests SentenceStudyTests LauncherTests SayTests ElevenLabsTests ElevenLabsVoicesTests ElevenLabsKeychainTests VoiceTests SkydiveBarTests MonitorTests MenuTests WatchdogTests
+TESTS += ElevenLabsPreviewTests SkydiveCompanionTests
 TEST_BINS = $(addprefix $(BUILD)/,$(TESTS))
 $(TEST_BINS): $(BUILD)/%: tests/%.swift Makefile
 	$(call compile,-warnings-as-errors)
@@ -50,12 +51,16 @@ $(BUILD)/AdapterTests: $(ENGINES)
 $(BUILD)/LauncherTests: $(ENGINES)
 $(BUILD)/DiscoveryTests: capture/Discovery.swift capture/Verification.swift
 $(BUILD)/EventTests $(BUILD)/SentenceStudyTests: capture/Events.swift capture/Trace.swift capture/SentenceStudy.swift
-$(BUILD)/SayTests: adapters/say/SayStream.swift
+$(BUILD)/SayTests: adapters/say/SayStream.swift $(ENGINES)
 $(BUILD)/VoiceTests: menu/LocalVoice.swift
+$(BUILD)/SkydiveBarTests: menu/SkydiveBar.swift
+$(BUILD)/SkydiveCompanionTests: menu/SkydiveCompanion.swift
 $(BUILD)/MonitorTests: menu/SkydiveMonitor.swift
 $(BUILD)/ElevenLabsVoicesTests: menu/ElevenLabsVoices.swift
+$(BUILD)/ElevenLabsPreviewTests: menu/ElevenLabsPreview.swift menu/ElevenLabsVoices.swift
 $(BUILD)/ElevenLabsKeychainTests: menu/ElevenLabsKeychain.swift
-$(BUILD)/MenuTests: menu/MenuModel.swift menu/ElevenLabsVoices.swift menu/ElevenLabsKeychain.swift $(ENGINES)
+$(BUILD)/MenuTests: menu/MenuModel.swift menu/InkfallMenu.swift menu/ElevenLabsPicker.swift \
+  menu/ElevenLabsPreview.swift menu/ElevenLabsVoices.swift menu/ElevenLabsKeychain.swift $(ENGINES)
 $(BUILD)/WatchdogTests: watchdog/StallWatch.swift
 $(BUILD)/MockElevenLabs: tests/mock_elevenlabs.swift adapters/elevenlabs/ElevenLabsStream.swift Makefile
 	$(call compile,-warnings-as-errors)

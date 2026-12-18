@@ -70,7 +70,10 @@ struct ElevenLabsKeychainTests {
         let saved = try await store.contains()
         let first = try await store.load()
         precondition(saved && first == "mock-secret-one" && fake.events == ["add", "check", "load"])
-        try await store.save("mock-secret-two")
+        let unchanged = try await store.save("mock-secret-one", compareSaved: true)
+        precondition(!unchanged && fake.events == ["add", "check", "load", "load"])
+        let replaced = try await store.save("mock-secret-two", compareSaved: true)
+        precondition(replaced)
         let changed = try await store.load()
         precondition(changed == "mock-secret-two" && fake.events.suffix(3) == ["add", "update", "load"])
 

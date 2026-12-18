@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ElevenLabsPicker: View {
     @ObservedObject var model: MenuModel
+    @ObservedObject var preview: ElevenLabsPreview
     let close: () -> Void
     @State private var key = ""
     @State private var saved = false
@@ -59,7 +60,7 @@ struct ElevenLabsPicker: View {
                     .foregroundStyle(.secondary)
                 if saved {
                     Spacer()
-                    Button("Forget Key") { confirmRemoval = true }
+                    Button("Forget Key") { preview.stop(); confirmRemoval = true }
                         .buttonStyle(.link)
                         .disabled(load != nil)
                 }
@@ -76,10 +77,12 @@ struct ElevenLabsPicker: View {
             } else if !manual && !voices.isEmpty {
                 results
             }
-            Text("Search stays on this Mac. Using a voice sends replies to ElevenLabs and may incur charges.")
+            Text(model.speaking
+                 ? "Previews are unavailable during reply playback. Using ElevenLabs may incur charges."
+                 : "Previews play recorded samples. Using a voice sends replies to ElevenLabs and may incur charges.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Cancel", action: close)
+                Button("Cancel") { cancelLoad(); close() }
                 Spacer()
                 Button("Use ElevenLabs") { submit(.apply) }
                 .buttonStyle(.borderedProminent)
@@ -99,6 +102,9 @@ struct ElevenLabsPicker: View {
             Text("This removes Inkfall’s saved key from Keychain. If ElevenLabs is active, playback switches to macOS.")
         }
         .onDisappear { cancelLoad() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            preview.stop()
+        }
     }
 
     private var results: some View {
@@ -108,39 +114,69 @@ struct ElevenLabsPicker: View {
                 .focused($searchFocused)
                 .onChange(of: query) {
                     if let selected, !selected.matches(query) { self.selected = nil }
+                    if !matches.contains(where: { $0.id == preview.activeID }) { preview.stop() }
                 }
             ScrollView {
                 LazyVStack(spacing: 2) {
                     if matches.isEmpty {
                         Text("No matching voices").foregroundStyle(.secondary).padding()
                     }
-                    ForEach(matches) { voice in
-                        let chosen = selected?.id == voice.id
-                        Button {
-                            selected = voice
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(voice.name).fontWeight(.medium)
-                                    Text(detail(voice)).foregroundStyle(.secondary).font(.caption)
-                                }
-                                .lineLimit(1)
-                                Spacer()
-                                if chosen { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
-                            }
-                            .padding(7)
-                            .background(chosen ? Color.accentColor.opacity(0.12) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 6))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(voice.id)
-                        .accessibilityAddTraits(chosen ? .isSelected : [])
-                    }
+                    ForEach(matches) { voice in voiceRow(voice) }
                 }
             }
             .frame(height: 144)
         }
+    }
+
+    private func voiceRow(_ voice: ElevenLabsVoice) -> some View {
+        let chosen = selected?.id == voice.id
+        let active = preview.activeID == voice.id
+        let unavailable = voice.previewURL == nil
+        let action = unavailable ? "No preview available" : model.speaking ? "Reply playing" : active ? "Stop preview" : "Preview"
+        return HStack(spacing: 6) {
+            Button { preview.toggle(voice) } label: {
+                Group {
+                    if preview.state == .loading(voice.id) {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: active ? "stop.circle.fill" : "play.circle")
+                            .font(.system(size: 19))
+                            .foregroundStyle(active ? Color.accentColor : .secondary)
+                    }
+                }
+                .frame(width: 28, height: 32)
+                .contentShape(Rectangle())
+            }
+            .disabled(unavailable || model.speaking)
+            .help(action)
+            .accessibilityLabel("\(action) · \(voice.name)")
+
+            Button {
+                if !active { preview.stop() }
+                selected = voice
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(voice.name).fontWeight(.medium)
+                        if preview.state == .failed(voice.id) {
+                            Text("Preview unavailable · Retry with Play").font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Text(detail(voice)).foregroundStyle(.secondary).font(.caption)
+                        }
+                    }
+                    .lineLimit(1)
+                    Spacer()
+                    if chosen { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                }
+                .contentShape(Rectangle())
+            }
+            .help(voice.id)
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(chosen ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func detail(_ voice: ElevenLabsVoice) -> String {
@@ -149,6 +185,7 @@ struct ElevenLabsPicker: View {
     }
 
     private func cancelLoad() {
+        preview.stop()
         load?.cancel()
         load = nil
         message = nil
@@ -182,8 +219,9 @@ struct ElevenLabsPicker: View {
                 let list = action == .browse ? try await model.fetchVoices(key: credential) : nil
                 try Task.checkCancellation()
                 if !entered.isEmpty && listKey == nil {
-                    try await store.save(entered)
-                    model.didSaveKey(entered)
+                    if try await store.save(entered, compareSaved: model.cloud && !model.hasActiveKey) {
+                        model.didSaveKey(entered)
+                    }
                     try Task.checkCancellation()
                     saved = true
                 }

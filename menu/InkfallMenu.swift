@@ -2,8 +2,16 @@ import SwiftUI
 
 struct InkfallMenu: View {
     @ObservedObject var model: MenuModel
+    @ObservedObject var companion: SkydiveCompanion
+    @ObservedObject private var preview: ElevenLabsPreview
     @State private var editCloud = false
     @State private var folderError = false
+
+    init(model: MenuModel, companion: SkydiveCompanion) {
+        self.model = model
+        self.companion = companion
+        self.preview = model.preview
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -17,7 +25,7 @@ struct InkfallMenu: View {
             }
             Divider()
             if editCloud {
-                ElevenLabsPicker(model: model) { editCloud = false }
+                ElevenLabsPicker(model: model, preview: preview) { editCloud = false }
                     .padding(.vertical, 14)
             } else {
                 settings
@@ -66,6 +74,12 @@ struct InkfallMenu: View {
                     .help("Also connect if one Skydive instance is already open.")
             }
             Divider().padding(.leading, 36)
+            row("waveform.circle", "Show beside Skydive", "Follow the input bar and orb") {
+                Toggle("Show beside Skydive", isOn: $companion.enabled)
+                    .labelsHidden()
+                    .help("Click the waveform to open Inkfall controls.")
+            }
+            Divider().padding(.leading, 36)
             row("bell", "Notifications", "Errors and voice fallback") {
                 Toggle("Notifications", isOn: Binding(
                     get: { model.alertsEnabled },
@@ -84,12 +98,13 @@ struct InkfallMenu: View {
     }
 
     private var footer: some View {
-        HStack {
+        let previewing = preview.activeID != nil
+        return HStack {
             Button { model.stopSpeaking() } label: {
-                Label("Stop Speaking", systemImage: "stop.fill")
+                Label(previewing ? "Stop Preview" : "Stop Speaking", systemImage: "stop.fill")
             }
-            .disabled(!model.ready || model.muted)
-            .help("Silence this reply until the next request.")
+            .disabled(!previewing && (!model.ready || model.muted))
+            .help(previewing ? "Stop the sample and keep reply playback enabled." : "Silence this reply until the next request.")
             Spacer()
             Button("Quit Inkfall") {
                 model.disconnect()
@@ -122,7 +137,7 @@ struct InkfallMenu: View {
             Spacer(minLength: 0)
             control()
         }
-        .frame(height: header ? 66 : 58)
+        .frame(minHeight: header ? 66 : 58)
     }
 
 
@@ -265,14 +280,19 @@ struct InkfallMenu: View {
                 } catch { folderError = true }
             }
         } label: {
-            Text(model.selectedVoice)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            Text(verbatim: model.selectedVoice)
+                .lineLimit(nil)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        // Let the native menu bezel grow with a wrapped title.
+        .buttonBorderShape(.roundedRectangle)
         .accessibilityLabel("Voice")
+        .accessibilityValue(Text(verbatim: model.selectedVoice))
         .help(model.selectedVoice)
         .controlSize(.regular)
         .frame(maxWidth: 162, alignment: .trailing)
+        .padding(.vertical, 8)
     }
 
     @ViewBuilder private func voiceLabel(_ title: String, engine: SpeechEngine,

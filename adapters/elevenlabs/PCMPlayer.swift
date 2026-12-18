@@ -11,6 +11,7 @@ final class PCMPlayer {
     private let node = AVAudioPlayerNode()
     private let format: AVAudioFormat
     private let pending = DispatchGroup()
+    private var queuedBuffers = 0
 
     init() throws {
         guard let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1) else {
@@ -50,7 +51,14 @@ final class PCMPlayer {
         buffer.frameLength = AVAudioFrameCount(frames)
         let completion = pending
         completion.enter()
-        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in
+        if queuedBuffers == 0 { PlaybackSignal.set(true) }
+        queuedBuffers += 1
+        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.queuedBuffers -= 1
+                if self.queuedBuffers == 0 { PlaybackSignal.set(false) }
+            }
             completion.leave()
         }
     }
@@ -60,6 +68,7 @@ final class PCMPlayer {
     }
 
     deinit {
+        if queuedBuffers > 0 { PlaybackSignal.set(false) }
         node.stop()
         engine.stop()
     }
