@@ -230,7 +230,7 @@ enum CloudTests {
                 stream.accept(#"{"type":"assistant_delta","id":"c","text":"Third. "}"#)
                 stream.accept(#"{"type":"assistant_response","id":"c","text":"Third. Last."}"#)
                 stream.accept(#"{"type":"assistant_response","id":"c","text":"Third. Last."}"#)
-                stream.close()
+                stream.finish()
             }
             stream.accept(#"{"type":"assistant_response","id":"a","text":"first"}"#)
             stream.accept(#"{"type":"assistant_response","id":"b","text":"queued"}"#)
@@ -267,7 +267,7 @@ enum CloudTests {
                 precondition(PCMPlayer.stopped == 1 && sockets[0].state == .completed)
                 stream.accept(#"{"type":"assistant_response","id":"c","text":"replacement"}"#)
                 stream.accept(#"{"type":"assistant_response","id":"d","text":"next"}"#)
-                stream.close()
+                stream.finish()
             }
             stream.accept(#"{"type":"assistant_response","id":"a","text":"first"}"#)
             stream.accept(#"{"type":"assistant_response","id":"b","text":"queued"}"#)

@@ -3,7 +3,7 @@ import JavaScriptCore
 
 private enum VocaError: Error { case setup, pronunciation, synthesis }
 
-private final class Engine {
+private final class Synthesizer {
     private let model: OpaquePointer
     private let frontend: JSValue
     private let voice: Int64
@@ -55,7 +55,7 @@ private func diagnostic(_ text: String) {
 
 @main
 struct VocaSpeaker {
-    static let engineSpec = SpeechEngine.voca
+    static let engine = SpeechEngine.voca
     static let usage = """
     Usage: voca [--model tiny|micro] [--voice NAME] [--speed RATE]
                 [--no-barge-in] [--dry-run | --pcm]
@@ -70,9 +70,9 @@ struct VocaSpeaker {
 
     static func main() throws {
         if CommandLine.arguments.dropFirst() == ["--describe"] {
-            return try SpeechEngine.voca.describe()
+            return try engine.describe()
         }
-        var model = engineSpec.models[0].id
+        var model = engine.models[0].id
         var voice = 0
         var speed: Float = 1
         var bargeIn = true
@@ -84,13 +84,13 @@ struct VocaSpeaker {
             switch flag {
             case "--help", "-h": print(usage); return
             case "--model":
-                guard let value = args.popFirst(), engineSpec.models.contains(where: { $0.id == value }) else { invalid() }
+                guard let value = args.popFirst(), engine.models.contains(where: { $0.id == value }) else { invalid() }
                 model = value
             case "--voice":
-                guard let value = args.popFirst(), let index = engineSpec.voices.firstIndex(where: { $0.id == value }) else { invalid() }
+                guard let value = args.popFirst(), let index = engine.voices.firstIndex(where: { $0.id == value }) else { invalid() }
                 voice = index
             case "--speed":
-                guard let value = args.popFirst(), let rate = Double(value), engineSpec.speedRange?.contains(rate) == true else { invalid() }
+                guard let value = args.popFirst(), let rate = Double(value), engine.speedRange?.contains(rate) == true else { invalid() }
                 speed = Float(rate)
             case "--no-barge-in": bargeIn = false
             case "--dry-run": dryRun = true
@@ -104,12 +104,12 @@ struct VocaSpeaker {
         let parent = bin.deletingLastPathComponent()
         let root = parent.lastPathComponent == "Helpers"
             ? parent.deletingLastPathComponent().appendingPathComponent("Resources/voca") : bin
-        guard let engine = try? Engine(root: root, name: model, voice: Int64(voice), speed: speed) else {
+        guard let synthesizer = try? Synthesizer(root: root, name: model, voice: Int64(voice), speed: speed) else {
             diagnostic("Could not load the model or pronunciation data. Run adapters/voca/setup.sh.")
             exit(1)
         }
         var player: PCMPlayer?
-        let stream = VocaStream(bargeIn: bargeIn, render: engine.render, play: { data, done in
+        let stream = VocaStream(bargeIn: bargeIn, render: synthesizer.render, play: { data, done in
             if dryRun { return done() }
             if pcm {
                 try FileHandle.standardOutput.write(contentsOf: data)
@@ -118,7 +118,7 @@ struct VocaSpeaker {
             if player == nil { player = try PCMPlayer() }
             try player?.append(pcm: data)
             player?.whenPlayed(done)
-        }, stop: { player = nil }, finish: { success, count in
+        }, stop: { player = nil }, completion: { success, count in
             if !success { diagnostic("Speech failed. Check the input size, model and audio output."); exit(1) }
             if dryRun { diagnostic("Synthesized \(count) chunk\(count == 1 ? "" : "s").") }
             exit(0)
@@ -127,7 +127,7 @@ struct VocaSpeaker {
             while let line = readLine() {
                 DispatchQueue.main.sync { stream.accept(line) }
             }
-            DispatchQueue.main.async { stream.close() }
+            DispatchQueue.main.async { stream.finish() }
         }
         dispatchMain()
     }

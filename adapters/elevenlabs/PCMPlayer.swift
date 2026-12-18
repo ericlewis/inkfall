@@ -8,25 +8,78 @@ private enum PCMError: Error {
     case invalidAudio
 }
 
-// ElevenLabs pcm_24000 is mono signed 16-bit little-endian audio.
-final class PCMPlayer {
+protocol AudioOutput: AnyObject, Sendable {
+    func append(pcm: Data) throws
+    func whenPlayed(_ completion: @escaping @Sendable () -> Void)
+}
+
+protocol PCMBackend: AnyObject, Sendable {
+    var isRunning: Bool { get }
+    var isPlaying: Bool { get }
+    func start() throws
+    func play() throws
+    func stop()
+    func schedule(_ buffer: AVAudioPCMBuffer, completion: @escaping @Sendable () -> Void)
+}
+
+private final class AVAudioPCMBackend: PCMBackend, @unchecked Sendable {
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
-    private let format: AVAudioFormat
-    private let pending = DispatchGroup()
-    private var queuedBuffers = 0
 
-    init() throws {
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1) else {
-            throw PCMError.invalidAudio
-        }
-        self.format = format
+    init(format: AVAudioFormat) throws {
         engine.attach(node)
         if #available(macOS 27.0, *) {
             try engine.connectNode(node, to: engine.mainMixerNode, format: format)
         } else {
             engine.connect(node, to: engine.mainMixerNode, format: format)
         }
+    }
+
+    var isRunning: Bool { engine.isRunning }
+    var isPlaying: Bool { node.isPlaying }
+
+    func start() throws {
+        try engine.start()
+    }
+
+    func play() throws {
+        if #available(macOS 27.0, *) {
+            try node.playAudio()
+        } else {
+            node.play()
+        }
+    }
+
+    func stop() {
+        node.stop()
+        engine.stop()
+    }
+
+    func schedule(_ buffer: AVAudioPCMBuffer, completion: @escaping @Sendable () -> Void) {
+        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in
+            completion()
+        }
+    }
+}
+
+// ElevenLabs pcm_24000 is mono signed 16-bit little-endian audio.
+final class PCMPlayer: AudioOutput, @unchecked Sendable {
+    private let backend: any PCMBackend
+    private let playbackSignal: @Sendable (Bool) -> Void
+    private let format: AVAudioFormat
+    private let pending = DispatchGroup()
+    private var queuedBuffers = 0
+
+    init(
+        backend: (any PCMBackend)? = nil,
+        playbackSignal: @escaping @Sendable (Bool) -> Void = { PlaybackSignal.set($0) }
+    ) throws {
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1) else {
+            throw PCMError.invalidAudio
+        }
+        self.format = format
+        self.backend = try backend ?? AVAudioPCMBackend(format: format)
+        self.playbackSignal = playbackSignal
     }
 
     func append(pcm: Data) throws {
@@ -47,36 +100,29 @@ final class PCMPlayer {
         }
         buffer.frameLength = AVAudioFrameCount(frames)
         if queuedBuffers == 0 {
-            if !engine.isRunning { try engine.start() }
-            if !node.isPlaying {
-                if #available(macOS 27.0, *) {
-                    try node.playAudio()
-                } else {
-                    node.play()
-                }
-            }
-            PlaybackSignal.set(true)
+            if !backend.isRunning { try backend.start() }
+            if !backend.isPlaying { try backend.play() }
+            playbackSignal(true)
         }
         let completion = pending
         completion.enter()
         queuedBuffers += 1
-        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        backend.schedule(buffer) { [weak self] in
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.queuedBuffers -= 1
-                if self.queuedBuffers == 0 { PlaybackSignal.set(false) }
+                if self.queuedBuffers == 0 { self.playbackSignal(false) }
             }
             completion.leave()
         }
     }
 
-    func whenPlayed(_ completion: @escaping () -> Void) {
+    func whenPlayed(_ completion: @escaping @Sendable () -> Void) {
         pending.notify(queue: .main, execute: completion)
     }
 
     deinit {
-        if queuedBuffers > 0 { PlaybackSignal.set(false) }
-        node.stop()
-        engine.stop()
+        if queuedBuffers > 0 { playbackSignal(false) }
+        backend.stop()
     }
 }

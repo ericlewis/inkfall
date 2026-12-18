@@ -60,6 +60,16 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "InkfallSpeakerTests"
+               BuildableName = "InkfallSpeakerTests"
+               BlueprintName = "InkfallSpeakerTests"
+               ReferencedContainer = "container:">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "InkfallMenuTests"
                BuildableName = "InkfallMenuTests"
                BlueprintName = "InkfallMenuTests"

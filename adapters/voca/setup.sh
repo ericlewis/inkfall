@@ -4,7 +4,8 @@ set -euo pipefail
 unset ELEVENLABS_API_KEY HF_TOKEN HUGGING_FACE_HUB_TOKEN
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 src=$(cd -- "$(dirname -- "$0")" && pwd -P)
-build="$src/../../.build"
+root=$(cd -- "$src/../.." && pwd -P)
+build="$root/.build"
 mkdir -p "$build"
 stage=$(mktemp -d "$build/prepare-voca.XXXXXX")
 trap 'rm -r -- "$stage"' EXIT
@@ -51,9 +52,10 @@ unzip -q data/g2p.npz -d g2p
 target=arm64-apple-macosx14.0
 xcrun clang++ -std=c++17 -target "$target" -O2 -I ort/include -c "$src/Voca.cpp" -o Voca.o
 xcrun swiftc -parse-as-library -package-name Inkfall -swift-version 5 -target "$target" -O \
-    -import-objc-header "$src/Voca.h" "$src/VocaSpeaker.swift" "$src/VocaStream.swift" \
-    "$src/../../Sources/InkfallCore/SpeechEngine.swift" "$src/../../Sources/InkfallCore/AdapterCatalog.swift" \
-    "$src/../elevenlabs/PCMPlayer.swift" Voca.o -L ort/lib -lonnxruntime -lc++ \
+    -import-objc-header "$src/Voca.h" "$src/VocaSpeaker.swift" \
+    "$root/adapters/voca/VocaStream.swift" \
+    "$root/Sources/InkfallCore/SpeechEngine.swift" "$root/Sources/InkfallCore/AdapterCatalog.swift" \
+    "$root/adapters/elevenlabs/PCMPlayer.swift" Voca.o -L ort/lib -lonnxruntime -lc++ \
     -Xlinker -rpath -Xlinker '@executable_path' -o out/speak
 cp -L ort/lib/libonnxruntime.1.dylib out/
 mv tiny.onnx micro.onnx out/

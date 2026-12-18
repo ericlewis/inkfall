@@ -1,14 +1,16 @@
 import Foundation
+import Testing
+import VocaStream
 
 // A controlled second sentence finishes rendering after the new request.
 // The old playback completion arrives late too, as it can with AVAudioEngine.
-private final class Scenario {
+private final class Scenario: @unchecked Sendable {
     let bargeIn: Bool
     let source: String
     var played = [String]()
-    var oldPlaybackEnded: (() -> Void)?
+    var oldPlaybackEnded: (@Sendable () -> Void)?
     var stops = 0
-    var finished: (() -> Void)?
+    var finished: (@Sendable () -> Void)?
 
     init(bargeIn: Bool, source: String) {
         self.bargeIn = bargeIn
@@ -16,12 +18,15 @@ private final class Scenario {
     }
 
     lazy var stream = VocaStream(
-        bargeIn: bargeIn, render: render, play: play, stop: { self.stops += 1 },
-        finish: { success, count in
-            precondition(success && count == self.played.count)
+        bargeIn: bargeIn,
+        render: { [unowned self] text in self.render(text) },
+        play: { [unowned self] data, done in self.play(data, done: done) },
+        stop: { [unowned self] in self.stops += 1 },
+        completion: { [unowned self] success, count in
+            #expect(success && count == self.played.count)
             let expected = self.bargeIn ? ["old", "new"] : ["old", "tail", "queued", "new"]
-            precondition(self.played == expected)
-            precondition(self.stops == (self.bargeIn ? 2 : 1)) // Including cleanup at EOF.
+            #expect(self.played == expected)
+            #expect(self.stops == (self.bargeIn ? 2 : 1)) // Including cleanup at EOF.
             self.finished?()
         })
 
@@ -36,20 +41,20 @@ private final class Scenario {
     func render(_ text: String?) -> VocaStream.Chunk {
         if text == nil {
             DispatchQueue.main.sync {
-                precondition(self.played == ["old"] && self.stops == 0)
+                #expect(self.played == ["old"] && self.stops == 0)
                 stream.accept(#"{"type":"request_started","id":"next","source":"\#(source)"}"#)
-                precondition(stops == (bargeIn ? 1 : 0))
+                #expect(stops == (bargeIn ? 1 : 0))
                 let line = #"{"type":"assistant_response","id":"c","text":"new"}"#
                 stream.accept(line)
                 stream.accept(line)
-                stream.close()
+                stream.finish()
                 oldPlaybackEnded?()
             }
         }
         return .init(pcm: Data((text ?? "tail").utf8), more: text == "old")
     }
 
-    func play(_ data: Data, done: @escaping () -> Void) {
+    func play(_ data: Data, done: @escaping @Sendable () -> Void) {
         let label = String(decoding: data, as: UTF8.self)
         played.append(label)
         if label == "old" { oldPlaybackEnded = done }
@@ -57,20 +62,16 @@ private final class Scenario {
     }
 }
 
-@main
-struct Test {
-    static func main() {
-        let tests = ["spoken_summary", "typed"].flatMap { source in
-            [true, false].map { Scenario(bargeIn: $0, source: source) }
+@Suite("Voca Stream")
+struct VocaStreamTests {
+    @Test(arguments: ["spoken_summary", "typed"])
+    func lookaheadAndBargeIn(_ source: String) async {
+        for bargeIn in [true, false] {
+            let scenario = Scenario(bargeIn: bargeIn, source: source)
+            await withCheckedContinuation { continuation in
+                scenario.finished = { continuation.resume() }
+                DispatchQueue.main.async { scenario.start() }
+            }
         }
-        let group = DispatchGroup()
-        for scenario in tests {
-            group.enter()
-            scenario.finished = { group.leave() }
-            scenario.start()
-        }
-        group.notify(queue: .main) { print("Voca stream tests passed"); exit(0) }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 5) { fatalError("Voca test timed out") }
-        dispatchMain()
     }
 }

@@ -114,7 +114,7 @@ DEVELOPER_DIR=/Library/Developer/CommandLineTools swift test
 The [capture guide](docs/capture.md#developer-tools) explains how the
 prebuilt app finds LLDB.
 
-`make test` includes Voca stream and interruption tests without model
+`swift test` includes Voca stream and interruption tests without model
 downloads. After [installing Voca](adapters/voca/README.md#get-started),
 run `./adapters/voca/test.sh` for silent synthesis checks across all eight
 voices on both models. Rebuild the app you use with `./menu.sh --build`
@@ -134,12 +134,12 @@ or the **Inkfall App** scheme to bundle the models.
 | Voice barge-in | [Headphones](cmd/inkfall/HeadphoneOutput.swift), [orb meter](capture/OrbMeter.swift) and [service](cmd/inkfall/Session.swift) | [Route checks](Tests/HeadphoneTests.swift), [discovery tests](Tests/DiscoveryTests.swift), [service tests](Tests/LauncherTests.swift) and `make test-debugger` |
 | Early sentence measurements | [Sentence study](capture/SentenceStudy.swift) | [Timing and privacy tests](Tests/SentenceStudyTests.swift) |
 | Stall recovery | [Watchdog](watchdog/StallWatch.swift) | [Recovery](Tests/WatchdogTests.swift) |
-| Playback or cancellation | [macOS](adapters/say/SayStream.swift) and [ElevenLabs](adapters/elevenlabs/ElevenLabsStream.swift) | [Interruptions](Tests/SayTests.swift), [streaming](Tests/ElevenLabsTests.swift) and [audio lifecycle](Tests/PCMPlayerTests.swift) |
+| Playback or cancellation | [macOS](adapters/say/SayStream.swift) and [ElevenLabs](adapters/elevenlabs/ElevenLabsStream.swift) | [Interruptions](Tests/InkfallSpeakerTests/SayTests.swift), [streaming](Tests/InkfallSpeakerTests/ElevenLabsTests.swift) and [audio lifecycle](Tests/InkfallSpeakerTests/PCMPlayerTests.swift) |
 | ElevenLabs voice search | [Picker](Sources/InkfallMenu/ElevenLabsPicker.swift) and [voice list](Sources/InkfallMenu/ElevenLabsVoices.swift) | [Offline responses](Tests/InkfallMenuTests/ElevenLabsVoicesTests.swift) |
 | ElevenLabs sample playback | [Preview controller](Sources/InkfallMenu/ElevenLabsPreview.swift) | [Playback and cancellation](Tests/InkfallMenuTests/ElevenLabsPreviewTests.swift) |
 | ElevenLabs credentials | [Keychain storage](Sources/InkfallMenu/ElevenLabsKeychain.swift) | [In-memory Keychain tests](Tests/InkfallMenuTests/ElevenLabsKeychainTests.swift) |
 | Optional cloud speech | [Profiles](adapters/cloud/SpeechProfile.swift) and [transport](adapters/cloud/Transport.swift) | [Mock HTTP, Realtime and audio](adapters/cloud/tests/CloudTests.swift) |
-| Voca models, voices and speed | [Engine catalog](Sources/InkfallCore/SpeechEngine.swift) and [Voca stream](adapters/voca/VocaStream.swift) | [Stream tests](adapters/voca/tests/StreamTests.swift) and [model checks](adapters/voca/test.sh) |
+| Voca models, voices and speed | [Engine catalog](Sources/InkfallCore/SpeechEngine.swift) and [Voca stream](adapters/voca/VocaStream.swift) | [Stream tests](Tests/InkfallSpeakerTests/VocaStreamTests.swift) and [model checks](adapters/voca/test.sh) |
 
 For a new voice, start with the [adapter guide](docs/adapters.md).
 Use an absolute temporary path in `INKFALL_ADAPTER_DIR` to test discovery

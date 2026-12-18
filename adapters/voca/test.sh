@@ -1,13 +1,13 @@
 #!/bin/bash
 # Silent tests. No model downloads or live capture.
 set -euo pipefail
-cd -- "$(dirname -- "$0")"
+src=$(cd -- "$(dirname -- "$0")" && pwd -P)
+root=$(cd -- "$src/../.." && pwd -P)
 work=$(mktemp -d)
 trap 'rm -r -- "$work"' EXIT
-xcrun swiftc -parse-as-library -warnings-as-errors -swift-version 5 VocaStream.swift tests/StreamTests.swift -o "$work/test"
-"$work/test"
+/usr/bin/xcrun swift test --package-path "$root" --filter VocaStreamTests
 
-speaker=../../.build/voca/speak
+speaker="$root/.build/voca/speak"
 if [[ ! -x "$speaker" ]]; then
     echo "Model checks skipped. Run adapters/voca/setup.sh first."
     exit 0

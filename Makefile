@@ -55,7 +55,7 @@ test-debugger: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 test-livekit: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 	@$(BUILD)/DebuggerTests livekit
 
-TESTS = LauncherTests HeadphoneTests DiscoveryTests EventTests SentenceStudyTests WatchdogTests SayTests ElevenLabsTests PCMPlayerTests
+TESTS = LauncherTests HeadphoneTests DiscoveryTests EventTests SentenceStudyTests WatchdogTests
 TEST_BINS = $(addprefix $(BUILD)/,$(TESTS))
 $(TEST_BINS): $(BUILD)/%: Tests/%.swift Makefile
 	$(call compile,-warnings-as-errors)
@@ -66,16 +66,7 @@ $(BUILD)/MockVoiceService: cmd/inkfall/Main.swift cmd/inkfall/Options.swift cmd/
 $(BUILD)/LauncherTests: $(ENGINES) $(BUILD)/MockVoiceService
 $(BUILD)/DiscoveryTests: capture/Discovery.swift capture/Verification.swift capture/VoiceWindow.swift $(BUILD)/InkfallCapture
 $(BUILD)/EventTests $(BUILD)/SentenceStudyTests: capture/Events.swift capture/Trace.swift capture/SentenceStudy.swift
-$(BUILD)/SayTests: adapters/say/SayStream.swift $(ENGINES)
-$(BUILD)/PCMPlayerTests: adapters/elevenlabs/PCMPlayer.swift
 $(BUILD)/WatchdogTests: watchdog/StallWatch.swift
-$(BUILD)/MockElevenLabs: Tests/mock_elevenlabs.swift adapters/elevenlabs/ElevenLabsStream.swift Makefile
-	$(call compile,-warnings-as-errors)
-
-$(BUILD)/VocaStreamTests: adapters/voca/tests/StreamTests.swift adapters/voca/VocaStream.swift Makefile
-	$(call compile,-warnings-as-errors)
-
-test: all $(TEST_BINS) $(BUILD)/MockElevenLabs $(BUILD)/VocaStreamTests
+test: all $(TEST_BINS)
 	@$(SWIFT) test
 	@set -e; for binary in $(TEST_BINS); do echo "Running $$binary"; "$$binary"; done
-	@$(BUILD)/VocaStreamTests

@@ -67,7 +67,7 @@ final class Playback: NSObject, AVAudioPlayerDelegate {
 @MainActor final class CloudStream {
     private let request: SpeechRequest
     private let transport: Transport?
-    private let player: Playback
+    private let playback: Playback
     private var queue: SpeechQueue
     private var active = false
     private var closed = false
@@ -81,7 +81,7 @@ final class Playback: NSObject, AVAudioPlayerDelegate {
         self.request = request
         self.transport = transport
         self.completion = completion
-        player = Playback(request.audio)
+        playback = Playback(request.audio)
         queue = SpeechQueue(stream: stream, bargeIn: bargeIn)
     }
 
@@ -89,18 +89,18 @@ final class Playback: NSObject, AVAudioPlayerDelegate {
         guard !closed && !finished else { return }
         if queue.accept(line) { stop() }
         if queue.droppedFinals > 0 { return fail(CloudError("Speech queue full.")) }
-        advance()
+        playNext()
     }
 
-    func close() {
+    func finish() {
         closed = true
-        advance()
+        playNext()
     }
 
     private func stop() {
         generation &+= 1
         transport?.cancel()
-        player.stop()
+        playback.stop()
         active = false
     }
 
@@ -111,7 +111,7 @@ final class Playback: NSObject, AVAudioPlayerDelegate {
         completion(.failure(error as? CloudError ?? CloudError("Could not process speech audio.")))
     }
 
-    private func advance() {
+    private func playNext() {
         guard !active, !finished else { return }
         while let text = queue.next() {
             guard text.utf8.count <= 65_536 else { return fail(CloudError("Input exceeds 64 KiB.")) }
@@ -127,18 +127,18 @@ final class Playback: NSObject, AVAudioPlayerDelegate {
                 let turn = generation
                 try transport.start(text) { [weak self] data in
                     guard let self, self.generation == turn else { return }
-                    do { try self.player.append(data) }
+                    do { try self.playback.append(data) }
                     catch { self.fail(error) }
                 } end: { [weak self] error in
                     guard let self, self.generation == turn else { return }
                     if let error { return self.fail(error) }
                     do {
-                        try self.player.drain { [weak self] ok in
+                        try self.playback.drain { [weak self] ok in
                             guard let self, self.generation == turn else { return }
                             guard ok else { return self.fail(CloudError("Audio playback failed.")) }
                             self.active = false
-                            self.player.stop()
-                            self.advance()
+                            self.playback.stop()
+                            self.playNext()
                         }
                     } catch { self.fail(error) }
                 }

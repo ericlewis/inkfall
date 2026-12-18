@@ -67,6 +67,15 @@ let package = Package(
     platforms: [.macOS(.v27)],
     targets: [
         .target(name: "InkfallCore"),
+        .target(
+            name: "VocaStream",
+            path: "adapters/voca",
+            exclude: [
+                "README.md", "SHA256SUMS", "Voca.cpp", "Voca.h",
+                "VocaSpeaker.swift", "frontend.js", "setup.sh", "test.sh",
+            ],
+            sources: ["VocaStream.swift"]
+        ),
         // Executable dependencies build alongside their callers. Each helper
         // runs in its own process and only the LLDB targets link LLDB.
         .executableTarget(name: "InkfallWatchdog", path: "watchdog"),
@@ -103,6 +112,14 @@ let package = Package(
         .testTarget(
             name: "InkfallCoreTests",
             dependencies: ["InkfallCore"],
+            swiftSettings: testingPlugins
+        ),
+        .testTarget(
+            name: "InkfallSpeakerTests",
+            dependencies: [
+                "SaySpeaker", "ElevenLabsSpeaker", "VocaStream", "inkfall",
+                "TestSupport", "TestHelper",
+            ],
             swiftSettings: testingPlugins
         ),
     ] + menuTargets,

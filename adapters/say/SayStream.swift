@@ -130,7 +130,7 @@ struct SpeechQueue {
 
 // The main queue owns playback, including process registration and cancellation.
 // Large text writes run separately so a blocked child cannot prevent an interrupt.
-final class SayStream {
+final class SayStream: @unchecked Sendable {
     private let executable: URL
     private let voice: String?
     private let dryRun: Bool

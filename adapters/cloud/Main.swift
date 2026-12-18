@@ -47,7 +47,7 @@ enum InkfallCloud {
         }
         var model: String?, format: String?, id: String?
         var voices = [String]()
-        var stream = false, bargeIn = true, dryRun = false, install = false, describe = false
+        var streamChunks = false, bargeIn = true, dryRun = false, install = false, describe = false
         func value() throws -> String {
             guard let next = args.popFirst(), !next.isEmpty, !next.hasPrefix("--") else {
                 throw CloudError("Missing option value.")
@@ -69,14 +69,14 @@ enum InkfallCloud {
             case "--mode":
                 let mode = try value()
                 guard ["stream","complete"].contains(mode) else { throw CloudError("Invalid mode.") }
-                stream = mode == "stream"
+                streamChunks = mode == "stream"
             case "--dry-run": dryRun = true
             case "--describe": describe = true
             default: throw CloudError(usage)
             }
         }
         guard (install || voices.count <= 1), (id == nil || install),
-              !install || (!dryRun && !describe && !stream && bargeIn) else { throw CloudError(usage) }
+              !install || (!dryRun && !describe && !streamChunks && bargeIn) else { throw CloudError(usage) }
         let profile = try saved ?? SpeechProfile(provider: provider, id: id, model: model, voices: voices, format: format)
         if install {
             try profile.install(in: AdapterCatalog.root, binary: binary)
@@ -88,18 +88,18 @@ enum InkfallCloud {
         let transport = dryRun ? nil : Transport(request, key: try Credential.read(provider, standalone: !installed))
         // A blocking stdin read must never delay cancellation, network callbacks
         // or audio completion on the main queue.
-        var running: CloudStream?
-        defer { withExtendedLifetime(running) {} }
+        var activeStream: CloudStream?
+        defer { withExtendedLifetime(activeStream) {} }
         let count: Int = try await withCheckedThrowingContinuation { continuation in
-            let player = CloudStream(request: request, transport: transport, stream: stream, bargeIn: bargeIn) { result in
+            let stream = CloudStream(request: request, transport: transport, stream: streamChunks, bargeIn: bargeIn) { result in
                 continuation.resume(with: result)
             }
-            running = player
+            activeStream = stream
             DispatchQueue.global(qos: .userInitiated).async {
                 while let line = readLine() {
-                    DispatchQueue.main.sync { player.accept(line) }
+                    DispatchQueue.main.sync { stream.accept(line) }
                 }
-                DispatchQueue.main.async { player.close() }
+                DispatchQueue.main.async { stream.finish() }
             }
         }
         if dryRun { fputs("\(provider.name): prepared \(count) request\(count == 1 ? "" : "s") offline.\n", stderr) }

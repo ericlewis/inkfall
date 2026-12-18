@@ -47,7 +47,7 @@ struct ElevenLabsSpeaker {
             exit(2)
         }
 
-        let speaker = ElevenLabsStream(voice: voice, key: key, bargeIn: bargeIn) { result in
+        let stream = ElevenLabsStream(voice: voice, key: key, bargeIn: bargeIn) { result in
             switch result {
             case .success(let count):
                 if dryRun {
@@ -63,9 +63,9 @@ struct ElevenLabsSpeaker {
         // Keep accepting new requests while a previous line is playing.
         DispatchQueue.global(qos: .userInitiated).async {
             while let line = readLine() {
-                DispatchQueue.main.sync { speaker.accept(line) }
+                DispatchQueue.main.sync { stream.accept(line) }
             }
-            DispatchQueue.main.async { speaker.finish() }
+            DispatchQueue.main.async { stream.finish() }
         }
         dispatchMain()
     }

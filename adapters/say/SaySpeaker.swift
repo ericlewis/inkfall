@@ -15,7 +15,7 @@ struct SaySpeaker {
         }
         var args = CommandLine.arguments.dropFirst()
         var voice: String?
-        var stream = false
+        var streamChunks = false
         var early = false
         var bargeIn = true
         var dryRun = false
@@ -30,7 +30,7 @@ struct SaySpeaker {
                 guard let value = args.popFirst(), ["complete", "stream", "early"].contains(value) else {
                     usageError("--mode requires complete, stream or early.")
                 }
-                stream = value == "stream"
+                streamChunks = value == "stream"
                 early = value == "early"
             case "--no-barge-in": bargeIn = false
             case "--dry-run": dryRun = true
@@ -42,7 +42,7 @@ struct SaySpeaker {
             }
         }
 
-        let speaker = SayStream(voice: voice, stream: stream, early: early, bargeIn: bargeIn, dryRun: dryRun) { result in
+        let stream = SayStream(voice: voice, stream: streamChunks, early: early, bargeIn: bargeIn, dryRun: dryRun) { result in
             switch result {
             case .success(let count):
                 if dryRun { fputs("accepted \(count) utterance\(count == 1 ? "" : "s")\n", stderr) }
@@ -53,21 +53,21 @@ struct SaySpeaker {
             }
         }
         signal(SIGPIPE, SIG_IGN)
-        for number in [SIGINT, SIGTERM, SIGHUP] {
+        let signals: [DispatchSourceSignal] = [SIGINT, SIGTERM, SIGHUP].map { number in
             signal(number, { _ in })
             let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
-            source.setEventHandler { speaker.stop() }
+            source.setEventHandler { stream.stop() }
             source.resume()
-            signals.append(source)
+            return source
         }
         DispatchQueue.global(qos: .userInitiated).async {
             while let line = readLine() {
-                DispatchQueue.main.sync { speaker.accept(line) }
+                DispatchQueue.main.sync { stream.accept(line) }
             }
-            DispatchQueue.main.async { speaker.finish() }
+            DispatchQueue.main.async { stream.finish() }
         }
-        dispatchMain()
+        withExtendedLifetime(signals) {
+            dispatchMain()
+        }
     }
-
-    private static var signals = [DispatchSourceSignal]()
 }

@@ -2,18 +2,23 @@ import Foundation
 
 // Keep one sentence of lookahead while the previous one plays. The main queue
 // owns the state. Only the serial worker touches the model and phonemizer.
-final class VocaStream {
-    struct Chunk {
-        let pcm: Data
-        let more: Bool
+package final class VocaStream: @unchecked Sendable {
+    package struct Chunk: Sendable {
+        package let pcm: Data
+        package let more: Bool
+
+        package init(pcm: Data, more: Bool) {
+            self.pcm = pcm
+            self.more = more
+        }
     }
 
     private let worker = DispatchQueue(label: "inkfall.voca.synthesis", qos: .userInitiated)
-    private let render: (String?) throws -> Chunk
+    private let render: @Sendable (String?) throws -> Chunk
     private let bargeIn: Bool
-    private let play: (Data, @escaping () -> Void) throws -> Void
+    private let play: (Data, @escaping @Sendable () -> Void) throws -> Void
     private let stop: () -> Void
-    private let finish: (Bool, Int) -> Void
+    private let completion: (Bool, Int) -> Void
     private var seen = Set<String>()
     private var history = [String]()
     private var pending = [String]()
@@ -26,17 +31,21 @@ final class VocaStream {
     private var finished = false
     private var count = 0
 
-    init(bargeIn: Bool, render: @escaping (String?) throws -> Chunk,
-         play: @escaping (Data, @escaping () -> Void) throws -> Void,
-         stop: @escaping () -> Void, finish: @escaping (Bool, Int) -> Void) {
+    package init(
+        bargeIn: Bool,
+        render: @escaping @Sendable (String?) throws -> Chunk,
+        play: @escaping (Data, @escaping @Sendable () -> Void) throws -> Void,
+        stop: @escaping () -> Void,
+        completion: @escaping (Bool, Int) -> Void
+    ) {
         self.bargeIn = bargeIn
         self.render = render
         self.play = play
         self.stop = stop
-        self.finish = finish
+        self.completion = completion
     }
 
-    func accept(_ line: String) {
+    package func accept(_ line: String) {
         guard !closed, !finished,
               let event = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
               let id = event["id"] as? String, !id.isEmpty else { return }
@@ -58,22 +67,22 @@ final class VocaStream {
         history.append(id)
         if history.count > 2048 { seen.remove(history.removeFirst()) }
         pending.append(text)
-        advance()
+        playNext()
     }
 
-    func close() {
+    package func finish() {
         closed = true
-        advance()
+        playNext()
     }
 
     private func end(_ success: Bool) {
         guard !finished else { return }
         finished = true
         stop()
-        finish(success, count)
+        completion(success, count)
     }
 
-    private func advance() {
+    private func playNext() {
         guard !finished else { return }
         let current = generation
         if !playing, let pcm = prepared {
@@ -85,7 +94,7 @@ final class VocaStream {
                     DispatchQueue.main.async {
                         guard current == self.generation else { return }
                         self.playing = false
-                        self.advance()
+                        self.playNext()
                     }
                 }
             } catch { return end(false) }
@@ -108,7 +117,7 @@ final class VocaStream {
                     self.more = chunk.more
                     if !chunk.pcm.isEmpty { self.prepared = chunk.pcm }
                 }
-                self.advance()
+                self.playNext()
             }
         }
     }

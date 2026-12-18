@@ -16,9 +16,8 @@ shared=(Sources/InkfallCore/SpeechEngine.swift Sources/InkfallCore/AdapterCatalo
 "$temp/unit"
 "${compiler[@]}" "${shared[@]}" adapters/say/SayStream.swift adapters/elevenlabs/PCMPlayer.swift \
     adapters/cloud/*.swift -o "$temp/InkfallCloud"
-"${compiler[@]}" "${shared[@]}" Sources/InkfallCore/LocalVoice.swift cmd/inkfall/*.swift -o "$temp/inkfall"
-
-cli="$temp/inkfall"
+/usr/bin/xcrun swift build --product inkfall >&2
+cli="$(/usr/bin/xcrun swift build --show-bin-path)/inkfall"
 cloud="$temp/InkfallCloud"
 invalid() {
     if "$@" </dev/null >"$temp/out" 2>"$temp/err"; then
