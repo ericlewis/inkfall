@@ -27,5 +27,5 @@ jobs:
             echo '{"type":"assistant_response","id":"c1","text":"Select Sound."}' |
               .build/Inkfall.app/Contents/Helpers/inkfall --stdin --tts "$voice" --dry-run
           done
-      - name: Run offline tests
-        run: /usr/bin/python3 -m unittest discover -s tests
+      - name: Run Swift tests without attaching a debugger
+        run: make -j 3 test

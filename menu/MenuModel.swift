@@ -7,7 +7,9 @@ final class MenuModel: ObservableObject {
     @Published private(set) var pids: [Int32] = []
     @Published private(set) var error: String?
     @Published private var phase = Phase.idle
-    @Published private var elevenLabs: (voice: String, key: String)?
+    @Published private(set) var selection: SpeechSelection
+    private var apiKey: String?
+    let localEngines: [SpeechEngine]
     @Published var autoConnect: Bool {
         didSet {
             UserDefaults.standard.set(autoConnect, forKey: "autoConnect")
@@ -23,7 +25,7 @@ final class MenuModel: ObservableObject {
     @Published var localVoice: String {
         didSet {
             UserDefaults.standard.set(localVoice, forKey: "localVoice")
-            if !cloud { configure() }
+            useLocal()
         }
     }
 
@@ -35,8 +37,16 @@ final class MenuModel: ObservableObject {
     var active: Bool { phase != .idle }
     var ready: Bool { phase == .listening || phase == .muted }
     var muted: Bool { phase == .muted }
-    var cloud: Bool { elevenLabs != nil }
-    var selectedVoice: String { elevenLabs?.voice ?? (localVoice.isEmpty ? "System Default" : localVoice) }
+    var cloud: Bool { selection.engine.requiresKey }
+    var selectedEngine: String {
+        let engine = selection.engine
+        if engine == .say { return "On this Mac" }
+        return engine.models.first { $0.id == selection.model }?.name ?? engine.name
+    }
+    var selectedVoice: String {
+        if selection.voice.isEmpty { return "System Default" }
+        return selection.engine.voices.first { $0.id == selection.voice }?.name ?? selection.voice
+    }
     var status: String {
         switch phase {
         case .idle:
@@ -53,7 +63,16 @@ final class MenuModel: ObservableObject {
         let defaults = UserDefaults.standard
         autoConnect = defaults.bool(forKey: "autoConnect")
         bargeIn = defaults.object(forKey: "bargeIn") as? Bool ?? true
-        localVoice = defaults.string(forKey: "localVoice") ?? ""
+        let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers")
+        localEngines = SpeechEngine.all.filter { !$0.models.isEmpty && $0.available(in: helpers) }
+        let voice = defaults.string(forKey: "localVoice") ?? ""
+        localVoice = voice
+        let saved = defaults.object(forKey: "localModel") as? [String: Any]
+        let engine = localEngines.first { $0.id == saved?["engine"] as? String }
+        let restored = engine?.select(model: saved?["model"] as? String,
+                                      voice: saved?["voice"] as? String ?? "",
+                                      speed: saved?["speed"] as? Double)
+        selection = restored ?? SpeechSelection(engine: .say, model: nil, voice: voice, speed: nil)
         monitor = SkydiveMonitor { [weak self] pids in
             guard let self else { return }
             self.pids = pids
@@ -119,29 +138,50 @@ final class MenuModel: ObservableObject {
     func useElevenLabs(voice: String, key: String) {
         let voice = voice.trimmingCharacters(in: .whitespacesAndNewlines)
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !voice.hasPrefix("-"),
-              voice.range(of: #"^[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil,
+        guard let choice = SpeechEngine.elevenLabs.select(voice: voice),
               !key.isEmpty, key.utf8.count <= 4096, key.rangeOfCharacter(from: .controlCharacters) == nil else {
             error = "Enter a valid ElevenLabs voice ID and API key."
             return
         }
         error = nil
-        elevenLabs = (voice, key)
+        selection = choice
+        apiKey = key
         configure()
     }
 
     func useLocal() {
+        guard let choice = SpeechEngine.say.select(voice: localVoice) else { return }
         error = nil
-        elevenLabs = nil
+        selection = choice
+        apiKey = nil
+        if UserDefaults.standard.object(forKey: "localModel") != nil {
+            UserDefaults.standard.set([String: Any](), forKey: "localModel")
+        }
+        configure()
+    }
+
+    func useModel(_ engine: SpeechEngine, model: String, voice: String, speed: Double? = nil) {
+        guard localEngines.contains(engine),
+              let choice = engine.select(model: model, voice: voice, speed: speed) else {
+            error = "This local model or voice is unavailable."
+            return
+        }
+        error = nil
+        apiKey = nil
+        selection = choice
+        var settings: [String: Any] = ["engine": engine.id, "model": model, "voice": choice.voice]
+        settings["speed"] = choice.speed
+        UserDefaults.standard.set(settings, forKey: "localModel")
         configure()
     }
 
     private func configure() {
         guard let session, phase != .disconnecting else { return }
         var message: [String: Any] = ["type": "configure", "barge_in": bargeIn,
-                                      "tts": cloud ? "elevenlabs" : "say",
-                                      "voice": elevenLabs?.voice ?? localVoice]
-        if let elevenLabs { message["api_key"] = elevenLabs.key }
+                                      "tts": selection.engine.id, "voice": selection.voice]
+        message["model"] = selection.model
+        message["speed"] = selection.speed
+        message["api_key"] = apiKey
         session.send(message)
     }
 }

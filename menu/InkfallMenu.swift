@@ -17,10 +17,14 @@ struct InkfallMenu: View {
                     .padding(.bottom, 12)
             }
             Divider()
-            row("speaker.wave.2", "Voice", model.cloud ? "ElevenLabs" : "On this Mac") {
+            row("speaker.wave.2", "Voice", model.selectedEngine) {
                 voices
             }
             if editCloud { cloudForm.padding(.leading, 36).padding(.bottom, 14) }
+            if let range = model.selection.engine.speedRange, let variant = model.selection.model {
+                Divider().padding(.leading, 36)
+                row("speedometer", "Speed", "Speaking rate") { ratePicker(range, variant) }
+            }
             Divider().padding(.leading, 36)
             row("waveform.badge.minus", "Barge-in", "Stop speech on a new request") {
                 Toggle("Barge-in", isOn: $model.bargeIn).labelsHidden()
@@ -110,16 +114,34 @@ struct InkfallMenu: View {
             return Locale.current.localizedString(forLanguageCode: language)?.capitalized ?? language
         }
         return Menu {
-            Section("macOS") {
-                Button("System Default") { selectLocal("") }
+            Button("System Default") { selectLocal("") }
+            Menu("Mac Voices") {
                 ForEach(groups.keys.sorted(), id: \.self) { language in
                     Menu(language) {
                         ForEach(groups[language] ?? []) { voice in
                             Button { selectLocal(voice.name) } label: {
-                                let name = "\(voice.name) · \(voice.locale)"
-                                if !model.cloud && model.localVoice == voice.name {
-                                    Label(name, systemImage: "checkmark")
-                                } else { Text(name) }
+                                voiceLabel("\(voice.name) · \(voice.locale)", engine: .say, voice: voice.name)
+                            }
+                        }
+                    }
+                }
+            }
+            if !model.localEngines.isEmpty {
+                Section("Local Models") {
+                    ForEach(model.localEngines) { engine in
+                        ForEach(engine.models) { variant in
+                            Menu(variant.name) {
+                                ForEach(engine.voices) { voice in
+                                    Button {
+                                        let speed = model.selection.engine == engine ? model.selection.speed : nil
+                                        model.useModel(engine, model: variant.id, voice: voice.id, speed: speed)
+                                        editCloud = false
+                                        key = ""
+                                    } label: {
+                                        voiceLabel("\(voice.name) (\(voice.id))", engine: engine,
+                                                   modelID: variant.id, voice: voice.id)
+                                    }
+                                }
                             }
                         }
                     }
@@ -140,9 +162,34 @@ struct InkfallMenu: View {
         .frame(maxWidth: 162, alignment: .trailing)
     }
 
+    @ViewBuilder private func voiceLabel(_ title: String, engine: SpeechEngine,
+                                        modelID: String? = nil, voice: String) -> some View {
+        let selected = model.selection
+        if selected.engine == engine && selected.model == modelID && selected.voice == voice {
+            Label(title, systemImage: "checkmark")
+        } else { Text(title) }
+    }
+
+    private func ratePicker(_ range: ClosedRange<Double>, _ variant: String) -> some View {
+        let selection = model.selection
+        let steps = Int((10 * range.lowerBound).rounded())...Int((10 * range.upperBound).rounded())
+        return Picker("Speed", selection: Binding(
+            get: { Int(((selection.speed ?? 1) * 10).rounded()) },
+            set: { step in
+                model.useModel(selection.engine, model: variant, voice: selection.voice, speed: Double(step) / 10)
+            }
+        )) {
+            ForEach(steps, id: \.self) { step in
+                Text("\(Double(step) / 10, specifier: "%.1f")×").tag(step)
+            }
+        }
+        .labelsHidden()
+        .controlSize(.regular)
+        .fixedSize()
+    }
+
     private func selectLocal(_ voice: String) {
         model.localVoice = voice
-        if model.cloud || editCloud { model.useLocal() }
         editCloud = false
         key = ""
     }

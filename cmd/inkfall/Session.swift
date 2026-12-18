@@ -9,14 +9,16 @@ private struct Control: Decodable {
     var api_key: String?
     var barge_in: Bool?
 
-    var valid: Bool {
-        guard type == "configure", barge_in != nil, let voice,
-              !voice.hasPrefix("-"), voice.utf8.count <= 256,
-              voice.rangeOfCharacter(from: .controlCharacters) == nil else { return false }
-        if tts == "say" { return api_key == nil }
-        return tts == "elevenlabs" && Options.validVoiceID(voice) &&
-            api_key.map { !$0.isEmpty && $0.utf8.count <= 4096 &&
-                $0.rangeOfCharacter(from: .controlCharacters) == nil } == true
+    var model: String?
+    var speed: Double?
+
+    var selection: SpeechSelection? {
+        guard type == "configure", let tts, let engine = SpeechEngine.named(tts), let voice else { return nil }
+        if engine.requiresKey {
+            guard let api_key, !api_key.isEmpty, api_key.utf8.count <= 4096,
+                  api_key.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        } else if api_key != nil { return nil }
+        return engine.select(model: model, voice: voice, speed: speed)
     }
 }
 
@@ -142,17 +144,16 @@ final class Session {
             status()
             return
         }
-        guard c.valid, let renderer = c.tts, let voice = c.voice, let barge = c.barge_in else {
+        guard let selection = c.selection, let barge = c.barge_in else {
             throw Failure("Invalid menu settings.")
         }
         bargeIn = barge
         // Toggling barge-in only gates future request events. Don't restart
         // either process or discard the queue when that setting changes.
-        if options.tts != renderer || options.voice != voice || key != (c.api_key ?? "") {
+        if options.selection != selection || key != (c.api_key ?? "") {
             stopSpeaker()
-            options.tts = renderer
+            options.selection = selection
             options.mode = "complete"
-            options.voice = voice
             key = c.api_key ?? ""
             if !muted { try startSpeaker() }
         }

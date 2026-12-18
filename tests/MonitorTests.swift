@@ -1,15 +1,3 @@
-#!/usr/bin/python3
-"""Test workspace observation without starting or attaching to Skydive."""
-
-from pathlib import Path
-import subprocess
-import tempfile
-import unittest
-
-
-ROOT = Path(__file__).resolve().parents[1]
-
-FIXTURE = r"""
 import Foundation
 
 final class App: NSObject {
@@ -29,7 +17,7 @@ final class NSWorkspace: NSObject {
 }
 
 @main
-struct Test {
+struct MonitorTests {
     @MainActor static func main() {
         let workspace = NSWorkspace.shared
         var changes: [[Int32]] = []
@@ -54,24 +42,6 @@ struct Test {
         withExtendedLifetime(next) {
             precondition(changes.last == [3, 4])
         }
+        print("Workspace monitor tests passed")
     }
 }
-"""
-
-
-class SkydiveMonitorTests(unittest.TestCase):
-    def test_workspace_changes(self):
-        with tempfile.TemporaryDirectory(prefix="inkfall-monitor-") as temp:
-            fixture = Path(temp) / "Fixture.swift"
-            fixture.write_text(FIXTURE)
-            binary = Path(temp) / "monitor"
-            compiler = ["xcrun", "swiftc", "-parse-as-library", "-swift-version", "5",
-                        "-target", "arm64-apple-macosx14.0", "-warnings-as-errors",
-                        str(ROOT / "menu/SkydiveMonitor.swift")]
-            subprocess.run([*compiler, "-typecheck"], check=True)
-            subprocess.run([*compiler, str(fixture), "-o", str(binary)], check=True)
-            subprocess.run([str(binary)], check=True, timeout=5, env={})
-
-
-if __name__ == "__main__":
-    unittest.main()

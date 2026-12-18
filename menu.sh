@@ -37,20 +37,26 @@ cleanup() {
 }
 trap cleanup EXIT
 
+/usr/bin/make -s menu
 contents="$stage/Inkfall.app/Contents"
-mkdir -p "$contents"/{MacOS,Helpers,Resources}
+mkdir -p "$contents"/{MacOS,Helpers}
 cp menu/Info.plist "$contents/"
-cp inkfall.py discovery.py event_validation.py verification.py watchdog.py \
-    adapters/say/speak.py "$contents/Resources/"
-
-compiler=(/usr/bin/xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 -O)
-"${compiler[@]}" menu/*.swift -o "$contents/MacOS/Inkfall"
-helper="$contents/Helpers/ElevenLabsSpeaker"
-"${compiler[@]}" adapters/elevenlabs/{PCMPlayer,ElevenLabsStream,ElevenLabsSpeaker}.swift -o "$helper"
-"${compiler[@]}" cmd/inkfall/*.swift -o "$contents/Helpers/inkfall"
-
-/usr/bin/codesign --force --sign - "$helper"
-/usr/bin/codesign --force --sign - "$contents/Helpers/inkfall"
+cp .build/InkfallMenu "$contents/MacOS/Inkfall"
+for name in inkfall InkfallCapture InkfallWatchdog SaySpeaker ElevenLabsSpeaker; do
+    cp ".build/$name" "$contents/Helpers/"
+    /usr/bin/codesign --force --sign - "$contents/Helpers/$name"
+done
+# Only include explicitly installed engines. Keep libraries with their
+# executable and data in Resources. Never bundle samples or user files.
+if [[ -x .build/voca/speak ]]; then
+    mkdir -p "$contents"/{Helpers,Resources}/voca
+    for name in speak libonnxruntime.1.dylib; do
+        cp ".build/voca/$name" "$contents/Helpers/voca/"
+        /usr/bin/codesign --force --sign - "$contents/Helpers/voca/$name"
+    done
+    cp .build/voca/{tiny.onnx,micro.onnx,frontend.bundle.js} "$contents/Resources/voca/"
+    cp -R .build/voca/licenses "$contents/Resources/voca/"
+fi
 /usr/bin/codesign --force --sign - "$stage/Inkfall.app"
 /usr/bin/codesign --verify --deep --strict "$stage/Inkfall.app"
 

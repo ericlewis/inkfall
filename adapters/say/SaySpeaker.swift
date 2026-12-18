@@ -1,0 +1,66 @@
+import Foundation
+
+@main
+struct SaySpeaker {
+    private static func usageError(_ message: String) -> Never {
+        fputs("SaySpeaker: \(message)\n", stderr)
+        exit(2)
+    }
+
+    static func main() {
+        var args = CommandLine.arguments.dropFirst()
+        var voice: String?
+        var stream = false
+        var bargeIn = true
+        var dryRun = false
+        while let flag = args.popFirst() {
+            switch flag {
+            case "--voice":
+                guard let name = args.popFirst(), !name.isEmpty, !name.hasPrefix("--") else {
+                    usageError("--voice requires a voice name.")
+                }
+                voice = name
+            case "--mode":
+                guard let value = args.popFirst(), ["complete", "stream"].contains(value) else {
+                    usageError("--mode requires complete or stream.")
+                }
+                stream = value == "stream"
+            case "--no-barge-in": bargeIn = false
+            case "--dry-run": dryRun = true
+            case "-h", "--help":
+                print("Usage: SaySpeaker [--voice NAME] [--mode complete|stream] [--no-barge-in] [--dry-run]")
+                print("  --no-barge-in  Finish current and queued speech when a new Skydive request arrives.")
+                return
+            default: usageError("Unknown option. Use --help for usage.")
+            }
+        }
+
+        let speaker = SayStream(voice: voice, stream: stream, bargeIn: bargeIn, dryRun: dryRun) { result in
+            switch result {
+            case .success(let count):
+                if dryRun { fputs("accepted \(count) utterance\(count == 1 ? "" : "s")\n", stderr) }
+                exit(0)
+            case .failure(let error):
+                fputs("SaySpeaker: \(error.localizedDescription)\n", stderr)
+                exit(1)
+            }
+        }
+        signal(SIGPIPE, SIG_IGN)
+        for number in [SIGINT, SIGTERM, SIGHUP] {
+            signal(number, { _ in })
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            source.setEventHandler { speaker.stop() }
+            source.resume()
+            signals.append(source)
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            while let line = readLine() {
+                DispatchQueue.main.sync { speaker.accept(line) }
+            }
+            DispatchQueue.main.async { speaker.finish() }
+        }
+        dispatchMain()
+    }
+
+    private static var signals = [DispatchSourceSignal]()
+}
