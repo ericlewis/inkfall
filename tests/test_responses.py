@@ -253,7 +253,7 @@ class OutputFailureTests(unittest.TestCase):
                                      "--mode", "complete", "--dry-run"], stdin=file,
                                     capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 0)
-        self.assertIn("accepted 1 utterances", result.stderr)
+        self.assertEqual(result.stderr.strip(), "accepted 1 utterance")
 
     def test_diagnostic_id_map_is_bounded(self):
         prior = dict(capture._id_tokens)

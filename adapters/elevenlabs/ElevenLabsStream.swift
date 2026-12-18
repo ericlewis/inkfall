@@ -10,6 +10,7 @@ struct SpeechError: LocalizedError {
 final class ElevenLabsStream: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let endpoint: URL
     private let key: String?
+    private let bargeIn: Bool
     private let configuration: URLSessionConfiguration
     private let completion: (Result<Int, SpeechError>) -> Void
     private lazy var session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
@@ -21,10 +22,11 @@ final class ElevenLabsStream: NSObject, URLSessionDataDelegate, @unchecked Senda
     private var remainder = Data()
     private var closed = false
 
-    init(voice: String, key: String?, configuration: URLSessionConfiguration = .ephemeral,
+    init(voice: String, key: String?, bargeIn: Bool = true, configuration: URLSessionConfiguration = .ephemeral,
          completion: @escaping (Result<Int, SpeechError>) -> Void) {
         self.endpoint = URL(string: "https://api.elevenlabs.io/v1/text-to-speech/\(voice)/stream?output_format=pcm_24000")!
         self.key = key
+        self.bargeIn = bargeIn
         self.completion = completion
         self.configuration = configuration
         configuration.timeoutIntervalForRequest = 30
@@ -36,7 +38,7 @@ final class ElevenLabsStream: NSObject, URLSessionDataDelegate, @unchecked Senda
         guard let event = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
               let id = event["id"] as? String, !id.isEmpty else { return }
         if event["type"] as? String == "request_started" {
-            if let source = event["source"] as? String, ["typed", "spoken_summary"].contains(source) {
+            if bargeIn, let source = event["source"] as? String, ["typed", "spoken_summary"].contains(source) {
                 pending.removeAll()
                 active?.cancel()
                 active = nil

@@ -17,6 +17,7 @@ from adapters.say import speak
 
 FAKE_SAY = """\
 import json
+from pathlib import Path
 import signal
 import sys
 import time
@@ -28,8 +29,12 @@ if text:
         log.write(json.dumps(text) + '\\n')
         log.flush()
 if text == 'old':
-    while True:
-        time.sleep(0.1)
+    release = Path(sys.argv[1]).with_suffix('.release')
+    deadline = time.monotonic() + 5
+    while not release.exists():
+        if time.monotonic() >= deadline:
+            sys.exit(1)
+        time.sleep(0.01)
 """
 
 
@@ -65,6 +70,27 @@ class SpeechInterruptionTests(unittest.TestCase):
         def spawn(_command, **kwargs):
             return original([sys.executable, str(self.script), str(self.log)], **kwargs)
         return spawn
+
+    def test_no_barge_in_keeps_active_and_queued_speech(self):
+        queue = speak.SpeechQueue()
+        consumer = speak.SpeechInput("complete", queue, barge_in=False)
+        original = subprocess.Popen
+        with patch.object(speak.subprocess, "Popen", side_effect=self.fake_popen(original)):
+            worker, result = self.start_worker(queue)
+            consumer.feed({"type": "assistant_response", "id": "old-id", "text": "old"})
+            self.wait_for(lambda: self.spoken() == ["old"])
+            active = queue.active
+            consumer.feed({"type": "assistant_response", "id": "queued-id", "text": "queued"})
+            consumer.feed({"type": "request_started", "id": "task-2", "source": "spoken_summary"})
+            consumer.feed({"type": "assistant_response", "id": "new-id", "text": "new"})
+            queue.close()
+            status_before_release = active.poll()
+            self.log.with_suffix(".release").touch()
+            worker.join(timeout=3)
+        self.assertFalse(worker.is_alive())
+        self.assertIsNone(status_before_release)
+        self.assertEqual(self.spoken(), ["old", "queued", "new"])
+        self.assertIsNone(result["error"])
 
     def test_new_request_stops_active_speech_and_clears_queue(self):
         queue = speak.SpeechQueue()
@@ -114,6 +140,18 @@ class SpeechInterruptionTests(unittest.TestCase):
         self.assertFalse(worker.is_alive())
         self.assertEqual(self.spoken(), ["new"])
         self.assertIsNone(result["error"])
+
+    def test_no_barge_in_keeps_stream_prefix_and_its_late_final(self):
+        queue = speak.SpeechQueue()
+        consumer = speak.SpeechInput("stream", queue, barge_in=False)
+        consumer.feed({"type": "assistant_delta", "id": "old-id", "text": "Old sentence. Rem"})
+        consumer.feed({"type": "request_started", "id": "task-2", "source": "typed"})
+        consumer.feed({"type": "assistant_response", "id": "old-id",
+                       "text": "Old sentence. Remaining words."})
+        consumer.feed({"type": "assistant_response", "id": "new-id", "text": "New answer."})
+        self.assertEqual(list(queue.items), [
+            ("Old sentence.", False), ("Remaining words.", True), ("New answer.", True)
+        ])
 
     def test_request_discards_stream_prefix_and_its_late_final(self):
         queue = speak.SpeechQueue()

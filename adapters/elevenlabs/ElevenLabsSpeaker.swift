@@ -10,6 +10,7 @@ struct ElevenLabsSpeaker {
         let environment = ProcessInfo.processInfo.environment
         var args = CommandLine.arguments.dropFirst()
         var voice = environment["ELEVENLABS_VOICE_ID"]
+        var bargeIn = true
         var dryRun = false
         while let option = args.popFirst() {
             switch option {
@@ -19,9 +20,11 @@ struct ElevenLabsSpeaker {
                     exit(2)
                 }
                 voice = value
+            case "--no-barge-in": bargeIn = false
             case "--dry-run": dryRun = true
             case "--help", "-h":
-                print("Usage: ElevenLabsSpeaker [--voice VOICE_ID] [--dry-run]")
+                print("Usage: ElevenLabsSpeaker [--voice VOICE_ID] [--no-barge-in] [--dry-run]")
+                print("  --no-barge-in  Finish current and queued speech when a new Skydive request arrives.")
                 return
             default:
                 diagnostic("Unknown option. Use --help for usage.")
@@ -40,10 +43,13 @@ struct ElevenLabsSpeaker {
             exit(2)
         }
 
-        let speaker = ElevenLabsStream(voice: voice, key: key) { result in
+        let speaker = ElevenLabsStream(voice: voice, key: key, bargeIn: bargeIn) { result in
             switch result {
             case .success(let count):
-                if dryRun { diagnostic("Prepared \(count) requests without sending them.") }
+                if dryRun {
+                    diagnostic(count == 1 ? "Prepared 1 request without sending it."
+                                          : "Prepared \(count) requests without sending them.")
+                }
                 exit(0)
             case .failure(let error):
                 diagnostic(error.localizedDescription)

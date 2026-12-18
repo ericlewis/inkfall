@@ -106,9 +106,10 @@ def _sentence_end(text, start):
 
 
 class SpeechInput:
-    def __init__(self, mode, speech_queue):
+    def __init__(self, mode, speech_queue, *, barge_in=True):
         self.mode = mode
         self.queue = speech_queue
+        self.barge_in = barge_in
         self.states = {}
         self.completed = set()
 
@@ -117,7 +118,7 @@ class SpeechInput:
             return
         kind = event.get("type")
         if kind == "request_started":
-            if (isinstance(event.get("id"), str) and event["id"]
+            if (self.barge_in and isinstance(event.get("id"), str) and event["id"]
                     and event.get("source") in ("typed", "spoken_summary")):
                 self.completed.update(self.states)
                 self.states.clear()
@@ -206,10 +207,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("complete", "stream"), default="complete")
     parser.add_argument("--voice", help="macOS voice name passed to say")
+    parser.add_argument("--no-barge-in", dest="barge_in", action="store_false",
+                        help="let current and queued speech finish when Skydive gets a new request")
     parser.add_argument("--dry-run", action="store_true", help="count utterances without speaking")
     args = parser.parse_args()
     speech_queue = SpeechQueue()
-    consumer = SpeechInput(args.mode, speech_queue)
+    consumer = SpeechInput(args.mode, speech_queue, barge_in=args.barge_in)
     result = {"utterances": 0, "error": None}
     worker = threading.Thread(target=_speak_worker,
                               args=(speech_queue, args.voice, args.dry_run, result), daemon=True)
@@ -252,7 +255,8 @@ def main():
     if result["error"] is not None:
         print("speech failed with status {}".format(result["error"]), file=sys.stderr)
     if args.dry_run:
-        print("accepted {} utterances".format(result["utterances"]), file=sys.stderr)
+        count = result["utterances"]
+        print(f"accepted {count} utterance{'s' if count != 1 else ''}", file=sys.stderr)
     return 1 if (speech_queue.dropped_chunks or speech_queue.dropped_final
                  or result["error"] is not None) else 0
 

@@ -4,8 +4,10 @@ import Foundation
 final class PCMPlayer {
     static var samples = Data()
     static var onAudio: (() -> Void)?
+    static var stops = 0
 
     init() throws {}
+    deinit { Self.stops += 1 }
 
     func append(pcm: Data) throws {
         precondition(!pcm.isEmpty && pcm.count.isMultiple(of: 2))
@@ -21,8 +23,8 @@ final class PCMPlayer {
     }
 }
 
-// No request leaves this process. The first transfer deliberately stays open
-// until a new task interrupts it. Only the replacement should drain normally.
+// No request leaves this process. In the default test the first transfer
+// stays open until the adapter cancels it.
 final class MockEndpoint: URLProtocol {
     static var texts = [String]()
 
@@ -58,7 +60,7 @@ final class MockEndpoint: URLProtocol {
         if text != "short" {
             client!.urlProtocol(self, didLoad: Data([2, 3, 4]))
         }
-        if text != "first" { client!.urlProtocolDidFinishLoading(self) }
+        if text != "default" { client!.urlProtocolDidFinishLoading(self) }
     }
 
     override func stopLoading() {}
@@ -70,12 +72,15 @@ struct MockTest {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockEndpoint.self]
         let scenario = CommandLine.arguments[1]
-        let stream = ElevenLabsStream(voice: "test_voice", key: "fake", configuration: config) { result in
+        let bargeIn = scenario == "default"
+        let testRequest = bargeIn || scenario == "no-barge-in"
+        let check: (Result<Int, SpeechError>) -> Void = { result in
             switch result {
             case .success(let count):
-                precondition(scenario == "first" && count == 3)
-                precondition(MockEndpoint.texts == ["first", "Résumé\nsecond"])
-                precondition(PCMPlayer.samples == Data([1, 2, 3, 4, 1, 2, 3, 4]))
+                precondition(testRequest && count == 3)
+                let expected = bargeIn ? [scenario, "Résumé\nsecond"] : [scenario, "queued", "Résumé\nsecond"]
+                precondition(MockEndpoint.texts == expected)
+                precondition(PCMPlayer.samples == Data(expected.flatMap { _ in [1, 2, 3, 4] }))
             case .failure(let error):
                 precondition(["denied", "short", "wrong-format"].contains(scenario))
                 precondition(error.localizedDescription.contains(scenario == "denied" ? "401" : "PCM"))
@@ -84,10 +89,19 @@ struct MockTest {
             print("passed")
             exit(0)
         }
+        let stream: ElevenLabsStream
+        if scenario == "no-barge-in" {
+            stream = ElevenLabsStream(voice: "test_voice", key: "fake", bargeIn: false,
+                                      configuration: config, completion: check)
+        } else {
+            stream = ElevenLabsStream(voice: "test_voice", key: "fake", configuration: config, completion: check)
+        }
         DispatchQueue.main.async {
-            if scenario == "first" {
+            if testRequest {
+                let source = CommandLine.arguments[2]
                 PCMPlayer.onAudio = {
-                    stream.accept(#"{"type":"request_started","id":"request","source":"spoken_summary"}"#)
+                    stream.accept(#"{"type":"request_started","id":"request","source":"\#(source)"}"#)
+                    precondition(PCMPlayer.stops == (bargeIn ? 1 : 0))
                     let line = #"{"type":"assistant_response","id":"c","text":"Résumé\nsecond"}"#
                     stream.accept(line)
                     stream.accept(line)
@@ -97,7 +111,7 @@ struct MockTest {
             stream.accept(#"{"type":"assistant_delta","id":"a","text":"draft"}"#)
             stream.accept(#"{"type":"assistant_response","id":"a","text":"\#(scenario)"}"#)
             stream.accept(#"{"type":"assistant_response","id":"b","text":"queued"}"#)
-            if scenario != "first" { stream.finish() }
+            if !testRequest { stream.finish() }
         }
         dispatchMain()
     }
