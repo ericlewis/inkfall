@@ -1,0 +1,185 @@
+#!/usr/bin/python3
+"""Speak Skydive assistant JSONL with the local macOS voice."""
+
+import argparse
+from collections import deque
+import json
+import os
+import selectors
+import stat
+import subprocess
+import sys
+import threading
+
+
+class SpeechQueue:
+    """Keep stdin draining while say speaks; prioritize finalized replies."""
+
+    def __init__(self, limit=128):
+        self.items = deque()
+        self.limit = limit
+        self.condition = threading.Condition()
+        self.closed = False
+        self.dropped_chunks = 0
+        self.dropped_final = 0
+
+    def put(self, text, final):
+        if not text.strip():
+            return True
+        with self.condition:
+            if not final and len(self.items) >= max(1, self.limit // 2):
+                self.dropped_chunks += 1
+                return False
+            if len(self.items) >= self.limit:
+                self.dropped_final += 1
+                return False
+            self.items.append((text, final))
+            self.condition.notify()
+            return True
+
+    def get(self):
+        with self.condition:
+            while not self.items and not self.closed:
+                self.condition.wait()
+            if self.items:
+                return self.items.popleft()
+            return None
+
+    def close(self):
+        with self.condition:
+            self.closed = True
+            self.condition.notify_all()
+
+
+def _sentence_end(text, start):
+    for index in range(start, len(text)):
+        if text[index] in ".!?" and (index + 1 == len(text) or text[index + 1].isspace()):
+            return index + 1
+    return None
+
+
+class SpeechInput:
+    def __init__(self, mode, speech_queue):
+        self.mode = mode
+        self.queue = speech_queue
+        self.states = {}
+        self.completed = set()
+
+    def feed(self, event):
+        if not isinstance(event, dict):
+            return
+        kind = event.get("type")
+        response_id = event.get("id")
+        text = event.get("text")
+        if kind not in ("assistant_delta", "assistant_response"):
+            return
+        if not isinstance(response_id, (str, int)) or isinstance(response_id, bool):
+            return
+        if not isinstance(text, str) or not text:
+            return
+        if response_id in self.completed:
+            return
+        if kind == "assistant_delta":
+            if self.mode != "stream":
+                return
+            state = self.states.setdefault(response_id, {"received": "", "queued": 0})
+            state["received"] += text
+            while True:
+                end = _sentence_end(state["received"], state["queued"])
+                if end is None:
+                    break
+                if self.queue.put(state["received"][state["queued"]:end].strip(), final=False):
+                    state["queued"] = end
+                else:
+                    break
+            return
+        self.completed.add(response_id)
+        if self.mode == "complete":
+            self.queue.put(text, final=True)
+            return
+        state = self.states.pop(response_id, {"received": "", "queued": 0})
+        queued_prefix = state["received"][:state["queued"]]
+        if text.startswith(queued_prefix):
+            self.queue.put(text[state["queued"]:].strip(), final=True)
+        else:
+            # A corrected final response supersedes the streamed prefix.
+            self.queue.put(text, final=True)
+
+
+def _speak_worker(speech_queue, voice, dry_run, result):
+    command = ["/usr/bin/say"]
+    if voice:
+        command.extend(["-v", voice])
+    command.extend(["-f", "-"])
+    while True:
+        item = speech_queue.get()
+        if item is None:
+            break
+        text, _ = item
+        if dry_run:
+            result["utterances"] += 1
+            continue
+        try:
+            subprocess.run(command, input=text, text=True, check=True)
+        except (subprocess.CalledProcessError, OSError, UnicodeError) as error:
+            result["error"] = getattr(error, "returncode", 1)
+            break
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=("complete", "stream"), default="complete")
+    parser.add_argument("--voice", help="macOS voice name passed to say")
+    parser.add_argument("--dry-run", action="store_true", help="count utterances without speaking")
+    args = parser.parse_args()
+    speech_queue = SpeechQueue()
+    consumer = SpeechInput(args.mode, speech_queue)
+    result = {"utterances": 0, "error": None}
+    worker = threading.Thread(target=_speak_worker,
+                              args=(speech_queue, args.voice, args.dry_run, result), daemon=True)
+    worker.start()
+    regular_input = stat.S_ISREG(os.fstat(sys.stdin.fileno()).st_mode)
+    selector = None
+    if not regular_input:
+        selector = selectors.DefaultSelector()
+        selector.register(sys.stdin, selectors.EVENT_READ)
+    pending = b""
+    try:
+        while result["error"] is None and not speech_queue.dropped_final:
+            if selector is not None and not selector.select(0.25):
+                continue
+            chunk = os.read(sys.stdin.fileno(), 65536)
+            if not chunk:
+                break
+            pending += chunk
+            while b"\n" in pending:
+                raw, pending = pending.split(b"\n", 1)
+                try:
+                    consumer.feed(json.loads(raw))
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    continue
+            if speech_queue.dropped_final:
+                break
+        if pending and result["error"] is None and not speech_queue.dropped_final:
+            try:
+                consumer.feed(json.loads(pending))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                pass
+    finally:
+        if selector is not None:
+            selector.close()
+        speech_queue.close()
+        worker.join()
+    if speech_queue.dropped_chunks or speech_queue.dropped_final:
+        print("speech queue dropped {} chunks and {} finalized segments".format(
+            speech_queue.dropped_chunks, speech_queue.dropped_final), file=sys.stderr)
+    if result["error"] is not None:
+        print("speech failed with status {}".format(result["error"]), file=sys.stderr)
+    if args.dry_run:
+        print("accepted {} utterances".format(result["utterances"]), file=sys.stderr)
+    return 1 if (speech_queue.dropped_chunks or speech_queue.dropped_final
+                 or result["error"] is not None) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
