@@ -1,21 +1,39 @@
 # Inkfall release notes
 
-## Unreleased
+## [v0.2.0](https://github.com/ericlewis/inkfall/releases/tag/v0.2.0) · December 18, 2026
 
-**Development builds require macOS 27 and Swift 6.4.** Building the menu
-requires full Xcode 27. Command Line Tools still support the CLI and live
-capture in a prebuilt app. The v0.1.1 download is unchanged.
+**Inkfall is now signed with Developer ID and notarized by Apple.**
+[Download the Apple silicon app](https://github.com/ericlewis/inkfall/releases/download/v0.2.0/Inkfall-v0.2.0-macOS-arm64.zip) ·
+[SHA-256 checksum](https://github.com/ericlewis/inkfall/releases/download/v0.2.0/Inkfall-v0.2.0-macOS-arm64.zip.sha256)
+
+**Compatibility change.** The minimum macOS version rises from 14 to 27.
+If you’re running an older version of macOS, keep
+[v0.1.1](https://github.com/ericlewis/inkfall/releases/tag/v0.1.1).
+On macOS 27, quit Inkfall, unzip the download and replace the app in
+Applications. macOS may ask for Keychain access again.
+
+### In the app
+
+- The ZIP includes the CLI, macOS and ElevenLabs players, and both Voca
+  models with eight local English voices. Apple’s Command Line Tools are
+  enough for live capture. See [setup and safety](README.md#quick-start).
+- The menu has a new app icon and uses Swift Observation to keep voice
+  selection, previews and connection status in sync.
+- **Forget Key** switches active ElevenLabs playback to macOS even if the
+  picker closes while Keychain finishes deleting the saved key.
+
+### Building and testing
+
+Use Swift 6.4 and Xcode 27 for the menu app. You can build the CLI with
+standalone Command Line Tools.
 
 - [Open Package.swift in Xcode](CONTRIBUTING.md#open-in-xcode) and select
   **Inkfall App**. **⌘B** signs `.build/xcode/Inkfall.app` with the Inkfall
   icon and all five helpers. Quit any running copy before pressing **⌘R**.
   The Terminal build stays at `.build/Inkfall.app`.
 - The [native Xcode project](docs/distribution.md) supports Xcode Cloud
-  archives and Developer ID distribution. A local candidate with Voca
-  passed Apple notarization, ticket validation and Gatekeeper assessment.
-- The menu uses Swift Observation for voice selection, previews and connection
-  status. Forgetting the ElevenLabs key switches active playback to macOS
-  even if the picker closes during deletion.
+  builds and Developer ID distribution. The release ZIP carries a stapled
+  Apple notarization ticket.
 - [`swift package format`](CONTRIBUTING.md#format-swift) formats the project
   on demand. Xcode Cloud checks formatting, tests, packaging and archive
   contents before building the native app.
@@ -44,7 +62,7 @@ Installing the tools alone does not change v0.1.0’s search path.
   debugger targets. Live capture on a Mac with only Command Line Tools
   installed remains unverified.
 
-The ZIP is ad hoc signed and unnotarized. See [installation](README.md#quick-start)
+The v0.1.1 ZIP is ad hoc signed and unnotarized. See [the original installation instructions](https://github.com/ericlewis/inkfall/tree/v0.1.1#quick-start)
 and [known limits](#release-limits) before connecting.
 
 ## [v0.1.0](https://github.com/ericlewis/inkfall/releases/tag/v0.1.0) · December 18, 2026

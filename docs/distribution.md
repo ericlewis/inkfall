@@ -47,6 +47,11 @@ and a valid **Developer ID Application** identity with its private key.
 Run from the repository root. If you distribute a fork, use your own team
 and bundle identifier.
 
+Set `CFBundleShortVersionString` and increment `CFBundleVersion` in
+[menu/Info.plist](../menu/Info.plist) before archiving. Both app targets
+read this file. Build from the source you intend to tag. A version change
+requires a freshly signed and notarized archive.
+
 For a release with local voices, run [Voca setup](../adapters/voca/README.md#get-started)
 before archiving. Both the native project and the package scheme copy the
 installed player, its library, models and licenses. Neither downloads models
@@ -64,7 +69,9 @@ for each candidate. Keep the archive until you have exported the notarized
 app. Xcode records the submission status in the archive.
 
 ```sh
-out="$HOME/Downloads/Inkfall-$(date +%Y%m%d-%H%M%S)"
+version=$(plutil -extract CFBundleShortVersionString raw menu/Info.plist)
+build=$(plutil -extract CFBundleVersion raw menu/Info.plist)
+out="$HOME/Downloads/Inkfall-v$version-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$out"
 archive="$out/Inkfall.xcarchive"
 xcodebuild -project Xcode/Inkfall.xcodeproj -scheme Inkfall \
@@ -72,7 +79,10 @@ xcodebuild -project Xcode/Inkfall.xcodeproj -scheme Inkfall \
   -archivePath "$archive" DEVELOPMENT_TEAM="${TEAM_ID:?Set TEAM_ID first}" \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Developer ID Application" \
   OTHER_CODE_SIGN_FLAGS=--timestamp archive
-codesign --verify --deep --strict "$archive/Products/Applications/Inkfall.app"
+app="$archive/Products/Applications/Inkfall.app"
+codesign --verify --deep --strict "$app"
+test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$build"
 ```
 
 ## Submit to Apple
@@ -102,10 +112,14 @@ before attaching the ZIP and its checksum to a release.
 
 ```sh
 cd "$out"
-ditto -c -k --sequesterRsrc --keepParent accepted/Inkfall.app Inkfall-macOS-arm64.zip
-shasum -a 256 Inkfall-macOS-arm64.zip > Inkfall-macOS-arm64.zip.sha256
-ditto -xk Inkfall-macOS-arm64.zip check
+zip="Inkfall-v$version-macOS-arm64.zip"
+ditto -c -k --sequesterRsrc --keepParent accepted/Inkfall.app "$zip"
+shasum -a 256 "$zip" > "$zip.sha256"
+shasum -a 256 -c "$zip.sha256"
+ditto -xk "$zip" check
 app=check/Inkfall.app
+test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
+test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$build"
 codesign --verify --deep --strict "$app"
 xcrun stapler validate "$app"
 spctl --assess --type execute --verbose=4 "$app"

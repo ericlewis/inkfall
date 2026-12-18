@@ -11,14 +11,14 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start"><img src="https://img.shields.io/badge/macOS-Apple%20silicon-353a44" alt="macOS on Apple silicon"></a>
-  <a href="#quick-start"><img src="https://img.shields.io/badge/build-Command%20Line%20Tools%2027-353a44" alt="Build with Apple Command Line Tools 27"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/macOS%2027%2B-Apple%20silicon-353a44" alt="macOS 27 or later on Apple silicon"></a>
+  <a href="#download-the-app"><img src="https://img.shields.io/badge/Developer%20ID-notarized-28764b" alt="Developer ID signed and notarized by Apple"></a>
   <a href="RELEASE_NOTES.md"><img src="https://img.shields.io/badge/status-experimental-c74214" alt="Experimental"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-353a44" alt="MIT license"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ericlewis/inkfall/releases/tag/v0.1.1">Download v0.1.1</a> ·
+  <a href="https://github.com/ericlewis/inkfall/releases/download/v0.2.0/Inkfall-v0.2.0-macOS-arm64.zip">Download v0.2.0</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#menu-bar">Menu bar</a> ·
   <a href="#command-line">Command line</a> ·
@@ -58,41 +58,44 @@ into a caption window or a file.
 
 ## Quick start
 
-Use an **Apple silicon Mac** with access to [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac).
-**The prebuilt app and CLI work with Command Line Tools.** Building the
-menu app from `main` requires full Xcode. For live capture, install Apple’s
-[Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
-once with `xcode-select --install` if you don’t already have them or Xcode.
-We tested Command Line Tools 27.2 and Xcode 27.3.
+Inkfall v0.2.0 requires **macOS 27 or later on Apple silicon** and access to
+[Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac).
+The downloaded app can capture replies with Apple’s [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
+alone. If you have neither the tools nor Xcode, run `xcode-select --install`
+in Terminal and finish the installation.
 
 ### Download the app
 
-[Download Inkfall v0.1.1 for Apple silicon](https://github.com/ericlewis/inkfall/releases/download/v0.1.1/Inkfall-v0.1.1-macOS-arm64.zip).
-The ZIP includes the CLI, both Voca models and eight local voices.
-The [release page](https://github.com/ericlewis/inkfall/releases/tag/v0.1.1)
-includes a SHA-256 checksum.
+[**Download Inkfall v0.2.0**](https://github.com/ericlewis/inkfall/releases/download/v0.2.0/Inkfall-v0.2.0-macOS-arm64.zip) ·
+[SHA-256 checksum](https://github.com/ericlewis/inkfall/releases/download/v0.2.0/Inkfall-v0.2.0-macOS-arm64.zip.sha256) ·
+[Release notes](https://github.com/ericlewis/inkfall/releases/tag/v0.2.0)
 
-Unzip the download, quit any previous copy and move `Inkfall.app` to
-Applications. Open Inkfall, then [connect to Skydive](#connect-to-skydive).
+The app is signed with Developer ID and notarized by Apple. The ZIP
+includes the CLI, macOS and ElevenLabs players, both Voca models and
+eight local English voices.
 
-The app is ad hoc signed and has no Apple notarization.
-[macOS may block a downloaded copy](https://support.apple.com/en-us/102445).
-You can also build from source.
+1. Quit any running copy of Inkfall.
+2. Unzip the download and move `Inkfall.app` to Applications, replacing the old copy.
+3. Open Inkfall and [connect to Skydive](#connect-to-skydive). When upgrading,
+   macOS may ask you to approve access to your saved ElevenLabs key again.
+
+For earlier versions of macOS, [v0.1.1](https://github.com/ericlewis/inkfall/releases/tag/v0.1.1)
+targets macOS 14 on Apple silicon. That build is ad hoc signed and unnotarized.
 
 ### Build from source
 
-Use the macOS 27 SDK from Command Line Tools or Xcode. The commands below
-build the **v0.1.1 release**. For SwiftPM and the Xcode scheme,
-[start from `main`](#development-and-contributing).
+To build the v0.2.0 menu app, select **Xcode 27** with Swift 6.4. For the
+CLI alone, Command Line Tools 27 are enough. Use `./run.sh --help` in
+place of `./menu.sh` below.
 
 ```sh
-git clone --branch v0.1.1 --depth 1 https://github.com/ericlewis/inkfall.git
+git clone --branch v0.2.0 --depth 1 https://github.com/ericlewis/inkfall.git
 cd inkfall
 ./menu.sh
 ```
 
-The source build includes macOS speech and ElevenLabs. [Voca](#voca)
-is an optional setup step. Reopen a local build with `open .build/Inkfall.app`.
+The local build is ad hoc signed and includes macOS speech and ElevenLabs.
+[Voca](#voca) is an optional setup step. Reopen it with `open .build/Inkfall.app`.
 
 ### Connect to Skydive
 
@@ -407,9 +410,8 @@ The next checks build on the [live results and simulations](RELEASE_NOTES.md#val
 
 ## Development and contributing
 
-The `main` branch targets **macOS 27 or later** on Apple silicon and uses
-Swift 6.4. Open [Package.swift](Package.swift) with **Xcode 27** to build
-the menu app. The v0.1.1 tag predates the package and still targets macOS 14.
+To work on the latest code, clone `main` and open [Package.swift](Package.swift)
+with **Xcode 27**. The package targets macOS 27 on Apple silicon and uses Swift 6.4.
 
 ```sh
 git clone https://github.com/ericlewis/inkfall.git

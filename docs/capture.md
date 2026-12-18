@@ -143,17 +143,18 @@ failed capture or bypass any attachment checks.
 Install Apple’s [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
 with `xcode-select --install` or use full Xcode. Live capture needs
 `LLDB.framework`, its matching `debugserver`, and `dyld_info` for offline
-discovery. Inkfall doesn’t bundle those components. Only building the menu
-from `main` requires full Xcode. The prebuilt CLI’s
+discovery. Inkfall doesn’t bundle those components. Building the v0.2.0
+menu app requires full Xcode. The prebuilt CLI’s
 `--stdin` mode runs without loading the capture helper.
 
-The v0.1.1 ZIP checks the standalone tools first, then Xcode. For source
-builds, [Package.swift](../Package.swift) links the capture helper against
-the selected toolchain. The helper searches that framework directory first and the other
-toolchain’s standard location second. Those locations are
-`/Library/Developer/CommandLineTools/Library/PrivateFrameworks` and
-`/Applications/Xcode.app/Contents/SharedFrameworks`. A build made with
-a custom Xcode location uses that location for its Xcode path.
+The v0.2.0 ZIP targets macOS 27 on Apple silicon. Its capture helper looks
+for LLDB in `/Applications/Xcode.app/Contents/SharedFrameworks` first and
+`/Library/Developer/CommandLineTools/Library/PrivateFrameworks` second.
+The v0.1.1 ZIP checks the same locations in reverse order.
+
+For source builds, [Package.swift](../Package.swift) puts the selected
+toolchain first. A build made with a custom Xcode location uses that
+location for its Xcode path.
 
 Check `xcode-select -p`, `xcrun --find dyld_info` and `xcrun lldb --version`
 if capture fails to start. The original v0.1.0 release predates the second

@@ -10,7 +10,7 @@ and the npm registry. Your replies stay on your Mac.
 
 ## Get started
 
-The [v0.1.1 release ZIP](https://github.com/ericlewis/inkfall/releases/tag/v0.1.1)
+The [notarized v0.2.0 app](https://github.com/ericlewis/inkfall/releases/tag/v0.2.0)
 includes both models. Open **Voice → Local Models** to start using them.
 
 For a source build, run these commands from the Inkfall checkout with the
