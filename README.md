@@ -1,4 +1,10 @@
-<h1 align="center">Inkfall</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/inkfall-dark.webp">
+    <source media="(prefers-color-scheme: light)" srcset="assets/inkfall-light.webp">
+    <img src="assets/inkfall-light.webp" alt="Inkfall" width="100%">
+  </picture>
+</h1>
 
 <p align="center">
   <strong>Skydive replies, out loud or on <code>stdout</code>.</strong>
