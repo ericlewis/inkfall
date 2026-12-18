@@ -27,7 +27,7 @@ the download.
 
 ### Menu bar
 
-After setup, quit Inkfall and run `./menu.sh` or rebuild the
+After setup, quit Inkfall. With full Xcode selected, run `./menu.sh` or rebuild the
 [Inkfall App scheme](../../CONTRIBUTING.md#open-in-xcode) in Xcode.
 Under **Voice → Local Models**, pick **Tiny Voca** or
 **Micro Voca**, then a voice. The **Speed** control appears for engines

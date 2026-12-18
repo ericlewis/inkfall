@@ -59,7 +59,8 @@ into a caption window or a file.
 ## Quick start
 
 Use an **Apple silicon Mac** with access to [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac).
-**Full Xcode is optional in v0.1.1.** For live capture, install Apple’s
+**The prebuilt app and CLI work with Command Line Tools.** Building the
+menu app from `main` requires full Xcode. For live capture, install Apple’s
 [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
 once with `xcode-select --install` if you don’t already have them or Xcode.
 We tested Command Line Tools 27.2 and Xcode 27.3.
@@ -406,8 +407,9 @@ The next checks build on the [live results and simulations](RELEASE_NOTES.md#val
 
 ## Development and contributing
 
-The `main` branch includes [Package.swift](Package.swift) and a shared
-Xcode scheme. The v0.1.1 tag predates both.
+The `main` branch targets **macOS 27 or later** on Apple silicon and uses
+Swift 6.4. Open [Package.swift](Package.swift) with **Xcode 27** to build
+the menu app. The v0.1.1 tag predates the package and still targets macOS 14.
 
 ```sh
 git clone https://github.com/ericlewis/inkfall.git
@@ -419,10 +421,10 @@ Choose **Inkfall App → My Mac**. Press **⌘B** to build the signed app
 with its helpers or **⌘U** to run the package tests offline. Quit any
 running copy of Inkfall before pressing **⌘R** to launch it.
 
-With Command Line Tools alone, run `swift run inkfall --help` for the CLI,
-`./menu.sh --build` for the signed app or `make test` for the package and
-integration tests. The [contributor guide](CONTRIBUTING.md#build-and-test)
-covers build outputs, cloud adapter tests and debugger fixtures. For a new
+From Terminal, `./menu.sh --build` uses the selected Xcode installation.
+With standalone Command Line Tools, use `./run.sh --help` for the CLI and
+`swift test` for the non-menu tests. See the [contributor guide](CONTRIBUTING.md#build-and-test)
+for build outputs, cloud adapter tests and debugger fixtures. For a new
 speech engine, start with [adapter discovery](docs/adapters.md#install-a-drop-in-adapter).
 
 ## Acknowledgments

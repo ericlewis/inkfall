@@ -2,8 +2,7 @@ import SwiftUI
 
 @main
 struct InkfallApp: App {
-    // Start the workspace observer at launch, even if the menu never opens.
-    @StateObject private var model = MenuModel()
+    @State private var model: MenuModel
 
     init() {
         guard Bundle.main.bundleURL.pathExtension == "app" else {
@@ -11,14 +10,18 @@ struct InkfallApp: App {
             FileHandle.standardError.write(Data(message.utf8))
             exit(EXIT_FAILURE)
         }
+        // Only a packaged app should observe Skydive or load a saved key.
+        model = MenuModel()
+    }
+
+    private var menuBarSymbol: String {
+        if model.muted { return "speaker.slash" }
+        return model.ready ? "waveform.circle.fill" : "waveform.circle"
     }
 
     var body: some Scene {
-        MenuBarExtra {
+        MenuBarExtra("Inkfall", systemImage: menuBarSymbol) {
             InkfallMenu(model: model)
-        } label: {
-            Label("Inkfall", systemImage: model.muted ? "speaker.slash" :
-                model.ready ? "waveform.circle.fill" : "waveform.circle")
         }
         .menuBarExtraStyle(.window)
     }

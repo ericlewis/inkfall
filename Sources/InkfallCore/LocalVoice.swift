@@ -1,9 +1,14 @@
 import Foundation
 
-package struct LocalVoice: Identifiable, Hashable {
+package struct LocalVoice: Identifiable, Hashable, Sendable {
     package let name: String
     package let locale: String
     package var id: String { name }
+
+    package init(name: String, locale: String) {
+        self.name = name
+        self.locale = locale
+    }
 
     package static func installed() -> [LocalVoice] {
         let say = Process()

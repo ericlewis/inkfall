@@ -1,11 +1,13 @@
 import Foundation
+@testable import InkfallMenu
+import Testing
 
 private let preview = URL(string: "https://storage.googleapis.com/eleven-public-prod/premade/voice.mp3?tag=server-private")!
 private let cdn = URL(string: "https://cdn.elevenlabs.io/voices/voice.mp3")!
 
 // Every request, including an accidental redirect, stays inside this process.
-private final class VoiceEndpoint: URLProtocol {
-    enum Reply {
+private final class VoiceEndpoint: URLProtocol, @unchecked Sendable {
+    enum Reply: Sendable {
         case json(String, token: String? = nil)
         case audio(Data, type: String = "audio/mpeg", length: Int? = nil)
         case status(Int)
@@ -14,29 +16,44 @@ private final class VoiceEndpoint: URLProtocol {
         case wait(AsyncStream<Bool>.Continuation)
     }
 
-    static var replies: [Reply] = []
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var queue: [Reply] = []
     private var waiting: AsyncStream<Bool>.Continuation?
+
+    static func setReplies(_ replies: [Reply]) {
+        lock.withLock { queue = replies }
+    }
+
+    static var isEmpty: Bool {
+        lock.withLock { queue.isEmpty }
+    }
+
+    private static func nextReply() -> Reply {
+        lock.withLock {
+            precondition(!queue.isEmpty)
+            return queue.removeFirst()
+        }
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
         let url = request.url!
-        precondition(request.httpMethod == "GET" && request.httpBody == nil && request.httpBodyStream == nil)
-        precondition(request.value(forHTTPHeaderField: "Cookie") == nil && !url.absoluteString.contains("fake-key"))
-        precondition(!Self.replies.isEmpty)
-        let reply = Self.replies.removeFirst()
+        #expect(request.httpMethod == "GET" && request.httpBody == nil && request.httpBodyStream == nil)
+        #expect(request.value(forHTTPHeaderField: "Cookie") == nil && !url.absoluteString.contains("fake-key"))
+        let reply = Self.nextReply()
         if url == preview || url == cdn {
-            precondition(request.value(forHTTPHeaderField: "xi-api-key") == nil)
-            precondition(request.value(forHTTPHeaderField: "Authorization") == nil)
+            #expect(request.value(forHTTPHeaderField: "xi-api-key") == nil)
+            #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
         } else {
-            precondition(url.scheme == "https" && url.host == "api.elevenlabs.io" && url.path == "/v2/voices")
-            precondition(request.value(forHTTPHeaderField: "xi-api-key") == "fake-key")
+            #expect(url.scheme == "https" && url.host == "api.elevenlabs.io" && url.path == "/v2/voices")
+            #expect(request.value(forHTTPHeaderField: "xi-api-key") == "fake-key")
             var expected = ["page_size": "100", "include_total_count": "false"]
             if case let .json(_, token?) = reply { expected["next_page_token"] = token }
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
-            precondition(items.count == expected.count && items.allSatisfy { expected[$0.name] == $0.value })
-            precondition(!url.absoluteString.contains("+"))
+            #expect(items.count == expected.count && items.allSatisfy { expected[$0.name] == $0.value })
+            #expect(!url.absoluteString.contains("+"))
         }
 
         let code: Int, body: String
@@ -88,85 +105,58 @@ private final class VoiceEndpoint: URLProtocol {
     }
 }
 
-@main
+@Suite("ElevenLabs Voices", .serialized)
 struct ElevenLabsVoicesTests {
-    private static func load(_ replies: [VoiceEndpoint.Reply], key: String = "fake-key") async throws -> [ElevenLabsVoice] {
-        VoiceEndpoint.replies = replies
+    private func load(_ replies: [VoiceEndpoint.Reply], key: String = "fake-key") async throws -> [ElevenLabsVoice] {
+        VoiceEndpoint.setReplies(replies)
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [VoiceEndpoint.self]
         defer {
-            precondition(VoiceEndpoint.replies.isEmpty)
+            #expect(VoiceEndpoint.isEmpty)
             if !replies.isEmpty {
-                precondition(config.urlCache == nil && config.urlCredentialStorage == nil)
-                precondition(config.httpCookieStorage == nil && !config.httpShouldSetCookies)
+                #expect(config.urlCache == nil && config.urlCredentialStorage == nil)
+                #expect(config.httpCookieStorage == nil && !config.httpShouldSetCookies)
             }
         }
         return try await ElevenLabsVoices.fetch(key: key, configuration: config)
     }
 
-    private static func rejected(_ replies: [VoiceEndpoint.Reply], _ reason: String, key: String = "fake-key") async {
+    private func rejected(_ replies: [VoiceEndpoint.Reply], _ reason: String, key: String = "fake-key",
+                          sourceLocation: SourceLocation = #_sourceLocation) async {
         do {
             _ = try await load(replies, key: key)
-            preconditionFailure("Expected a voice lookup error")
+            Issue.record("Expected a voice lookup error", sourceLocation: sourceLocation)
         } catch {
             let message = error.localizedDescription
-            precondition(message.contains(reason), message)
-            precondition(!message.contains("server-private") && !message.contains("fake-key"))
+            #expect(message.contains(reason), "\(message)", sourceLocation: sourceLocation)
+            #expect(!message.contains("server-private") && !message.contains("fake-key"),
+                    sourceLocation: sourceLocation)
         }
     }
 
-    private static func sample(_ replies: [VoiceEndpoint.Reply], at url: URL = preview) async throws -> Data {
-        VoiceEndpoint.replies = replies
+    private func sample(_ replies: [VoiceEndpoint.Reply], at url: URL = preview) async throws -> Data {
+        VoiceEndpoint.setReplies(replies)
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [VoiceEndpoint.self]
         config.httpAdditionalHeaders = ["xi-api-key": "fake-key", "Authorization": "fake-key", "Cookie": "fake-key"]
-        defer { precondition(VoiceEndpoint.replies.isEmpty) }
+        defer { #expect(VoiceEndpoint.isEmpty) }
         return try await ElevenLabsVoices.sample(at: url, configuration: config)
     }
 
-    private static func rejectsPreview(_ replies: [VoiceEndpoint.Reply], at url: URL = preview,
-                                       reason: String = "preview") async {
+    private func rejectsPreview(_ replies: [VoiceEndpoint.Reply], at url: URL = preview,
+                                reason: String = "preview",
+                                sourceLocation: SourceLocation = #_sourceLocation) async {
         do {
             _ = try await sample(replies, at: url)
-            preconditionFailure("Expected preview rejection")
+            Issue.record("Expected preview rejection", sourceLocation: sourceLocation)
         } catch {
             let message = error.localizedDescription
-            precondition(message.contains(reason) && !message.contains("fake-key") && !message.contains("server-private"))
+            #expect(message.contains(reason) && !message.contains("fake-key") && !message.contains("server-private"),
+                    sourceLocation: sourceLocation)
         }
     }
 
-    private static func checkPreviews() async throws {
-        let list = #"""
-        {"voices":[{"voice_id":"one","preview_url":"\#(preview.absoluteString)"},
-                   {"voice_id":"two","preview_url":"\#(cdn.absoluteString)"},
-                   {"voice_id":"missing"},{"voice_id":"null","preview_url":null},
-                   {"voice_id":"invalid","preview_url":{"url":"broken"}},
-                   {"voice_id":"bad","preview_url":"not a URL"},
-                   {"voice_id":"untrusted","preview_url":"https://other.invalid/example.mp3"}],
-         "has_more":false}
-        """#
-        let voices = try await load([.json(list)])
-        precondition(voices.map(\.previewURL) == [preview, cdn, nil, nil, nil, nil, nil])
-        let audio = Data([0x49, 0x44, 0x33, 0x04, 0x00])
-        let short = try await sample([.audio(audio)])
-        let binary = try await sample([.audio(audio, type: "application/octet-stream")], at: cdn)
-        precondition(short == audio && binary == audio)
-        for url in ["http://elevenlabs.io/file", "https://elevenlabs.io.other.invalid/file",
-                    "https://evilelevenlabs.io/file", "https://user:pass@elevenlabs.io/file",
-                    "https://cdn.elevenlabs.io:8080/file", "https://storage.googleapis.com/other/file",
-                    "https://storage.googleapis.com/eleven-public-prod/%2e%2e%2Fother/file"] {
-            await rejectsPreview([], at: URL(string: url)!)
-        }
-        for reply: VoiceEndpoint.Reply in [.redirect, .status(404), .failure, .audio(Data()),
-                                            .audio(audio, type: "text/html")] {
-            await rejectsPreview([reply])
-        }
-        let over = (4 << 20) + 1
-        await rejectsPreview([.audio(audio, length: over)], reason: "too large")
-        await rejectsPreview([.audio(Data(count: over))], reason: "too large")
-    }
-
-    static func main() async throws {
+    @Test func listAndValidation() async throws {
         let first = #"""
         {"voices":[{"voice_id":"demo-01","name":" Côte d’Azur ","category":"premade","labels":{"language":"French"}},
                    {"voice_id":"-invalid"},{"voice_id":"../invalid"}],
@@ -177,19 +167,19 @@ struct ElevenLabsVoicesTests {
          "has_more":false,"next_page_token":null}
         """#
         let voices = try await load([.json(first), .json(last, token: "a/+==&x?")], key: " fake-key\n")
-        precondition(voices == [
+        #expect(voices == [
             ElevenLabsVoice(id: "demo-01", name: "Côte d’Azur", category: "premade", labels: ["language": "French"]),
             ElevenLabsVoice(id: "Other", name: "Other", category: nil, labels: [:]),
         ])
         for query in ["", "  ", "DEMO", "cote", "AZUR french", "language", "preMade"] {
-            precondition(voices[0].matches(query))
+            #expect(voices[0].matches(query))
         }
-        precondition(!voices[0].matches("French italian"))
+        #expect(!voices[0].matches("French italian"))
         let empty = try await load([.json(#"{"voices":[],"has_more":false}"#)])
-        precondition(empty.isEmpty)
+        #expect(empty.isEmpty)
         let defaults = (0...100).map { #"{"voice_id":"voice-\#($0)"}"# }.joined(separator: ",")
         let expanded = try await load([.json(#"{"voices":[\#(defaults)],"has_more":false}"#)])
-        precondition(expanded.count == 101)
+        #expect(expanded.count == 101)
 
         for key in [" ", "fake-key\r\nHost: example", String(repeating: "x", count: 4097)] {
             await rejected([], "API key", key: key)
@@ -207,17 +197,44 @@ struct ElevenLabsVoicesTests {
         let cycle = #"{"voices":[],"has_more":true,"next_page_token":"repeat"}"#
         await rejected([.json(cycle), .json(cycle, token: "repeat")], "invalid voice list")
         await rejected((0..<100).map { index in
-            .json(#"{"voices":[],"has_more":true,"next_page_token":"\#(index+1)"}"#,
+            .json(#"{"voices":[],"has_more":true,"next_page_token":"\#(index + 1)"}"#,
                   token: index == 0 ? nil : String(index))
         }, "too large")
-
-        try await checkPreviews()
-        try await checkCancellation(preview: false)
-        try await checkCancellation(preview: true)
-        print("ElevenLabs voice lookup and preview tests passed")
     }
 
-    private static func checkCancellation(preview: Bool) async throws {
+    @Test func previews() async throws {
+        let list = #"""
+        {"voices":[{"voice_id":"one","preview_url":"\#(preview.absoluteString)"},
+                   {"voice_id":"two","preview_url":"\#(cdn.absoluteString)"},
+                   {"voice_id":"missing"},{"voice_id":"null","preview_url":null},
+                   {"voice_id":"invalid","preview_url":{"url":"broken"}},
+                   {"voice_id":"bad","preview_url":"not a URL"},
+                   {"voice_id":"untrusted","preview_url":"https://other.invalid/example.mp3"}],
+         "has_more":false}
+        """#
+        let voices = try await load([.json(list)])
+        #expect(voices.map(\.previewURL) == [preview, cdn, nil, nil, nil, nil, nil])
+        let audio = Data([0x49, 0x44, 0x33, 0x04, 0x00])
+        let short = try await sample([.audio(audio)])
+        let binary = try await sample([.audio(audio, type: "application/octet-stream")], at: cdn)
+        #expect(short == audio && binary == audio)
+        for url in ["http://elevenlabs.io/file", "https://elevenlabs.io.other.invalid/file",
+                    "https://evilelevenlabs.io/file", "https://user:pass@elevenlabs.io/file",
+                    "https://cdn.elevenlabs.io:8080/file", "https://storage.googleapis.com/other/file",
+                    "https://storage.googleapis.com/eleven-public-prod/%2e%2e%2Fother/file"] {
+            await rejectsPreview([], at: URL(string: url)!)
+        }
+        for reply: VoiceEndpoint.Reply in [.redirect, .status(404), .failure, .audio(Data()),
+                                            .audio(audio, type: "text/html")] {
+            await rejectsPreview([reply])
+        }
+        let over = (4 << 20) + 1
+        await rejectsPreview([.audio(audio, length: over)], reason: "too large")
+        await rejectsPreview([.audio(Data(count: over))], reason: "too large")
+    }
+
+    @Test(arguments: [false, true])
+    func cancellation(preview: Bool) async throws {
         let (events, signal) = AsyncStream<Bool>.makeStream()
         let task = Task {
             if preview { _ = try await sample([.wait(signal)]) }
@@ -225,13 +242,13 @@ struct ElevenLabsVoicesTests {
         }
         var iterator = events.makeAsyncIterator()
         let started = await iterator.next()
-        precondition(started == true)
+        #expect(started == true)
         task.cancel()
         do {
             _ = try await task.value
-            preconditionFailure("Expected cancellation")
+            Issue.record("Expected cancellation")
         } catch is CancellationError {}
         let stopped = await iterator.next()
-        precondition(stopped == false)
+        #expect(stopped == false)
     }
 }

@@ -18,6 +18,7 @@ jobs:
           persist-credentials: false
       - name: Build the CLI and menu app
         run: |
+          swift build -c release
           ./run.sh --help
           ./menu.sh --build
           /usr/bin/codesign --verify --deep --strict .build/Inkfall.app
@@ -32,7 +33,7 @@ jobs:
             echo '{"type":"assistant_response","id":"c1","text":"Select Sound."}' |
               .build/Inkfall.app/Contents/Helpers/inkfall --stdin --tts "$voice" --dry-run
           done
-      - name: Run Swift tests without attaching a debugger
+      - name: Run package and process tests
         run: make -j 3 test
       - name: Test cloud adapters with simulated providers
         run: ./adapters/cloud/test.sh

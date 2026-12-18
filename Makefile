@@ -19,7 +19,7 @@ LLDB_FLAGS = -cxx-interoperability-mode=default -Xcc -std=c++17 -I capture -I ve
 	-Xlinker -rpath -Xlinker "$(LLDB_ALTERNATE)"
 LLDB_HEADERS = capture/LLDB.h capture/module.modulemap $(wildcard vendor/lldb/include/lldb/*.h vendor/lldb/include/lldb/API/*.h)
 CAPTURE = $(wildcard capture/*.swift)
-ENGINES = shared/SpeechEngine.swift shared/AdapterCatalog.swift
+ENGINES = Sources/InkfallCore/SpeechEngine.swift Sources/InkfallCore/AdapterCatalog.swift
 CLI = inkfall InkfallCapture InkfallWatchdog SaySpeaker ElevenLabsSpeaker
 
 .PHONY: all menu test test-debugger test-livekit
@@ -41,12 +41,12 @@ define compile
 	  $(SWIFTC) $(1) $(filter %.swift,$^) -o "$$tmp"; mv -f "$$tmp" "$@"
 endef
 
-$(BUILD)/FixtureMeter.o: tests/FixtureMeter.s Makefile
+$(BUILD)/FixtureMeter.o: Tests/FixtureMeter.s Makefile
 	@mkdir -p "$(@D)"
 	/usr/bin/xcrun clang -target arm64-apple-macosx14.0 -c $< -o $@
-$(BUILD)/Fixture: tests/Fixture.swift $(BUILD)/FixtureMeter.o Makefile
+$(BUILD)/Fixture: Tests/Fixture.swift $(BUILD)/FixtureMeter.o Makefile
 	$(call compile,-Onone -module-name Fixture $(BUILD)/FixtureMeter.o)
-$(BUILD)/DebuggerTests: $(filter-out capture/Main.swift,$(CAPTURE)) tests/DebuggerTests.swift $(LLDB_HEADERS) Makefile
+$(BUILD)/DebuggerTests: $(filter-out capture/Main.swift,$(CAPTURE)) Tests/DebuggerTests.swift $(LLDB_HEADERS) Makefile
 	$(call compile,-O -D CAPTURE_TESTS $(LLDB_FLAGS))
 test-debugger: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 	@set -e; for mode in normal study voice voice-echo voice-invalid voice-flood voice-missing \
@@ -55,28 +55,21 @@ test-debugger: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 test-livekit: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 	@$(BUILD)/DebuggerTests livekit
 
-TESTS = DiscoveryTests EventTests SentenceStudyTests LauncherTests SayTests ElevenLabsTests ElevenLabsVoicesTests ElevenLabsKeychainTests MonitorTests MenuTests WatchdogTests
-TESTS += ElevenLabsPreviewTests PCMPlayerTests HeadphoneTests
+TESTS = LauncherTests HeadphoneTests DiscoveryTests EventTests SentenceStudyTests WatchdogTests SayTests ElevenLabsTests PCMPlayerTests
 TEST_BINS = $(addprefix $(BUILD)/,$(TESTS))
-$(TEST_BINS): $(BUILD)/%: tests/%.swift Makefile
+$(TEST_BINS): $(BUILD)/%: Tests/%.swift Makefile
 	$(call compile,-warnings-as-errors)
 $(BUILD)/HeadphoneTests: cmd/inkfall/HeadphoneOutput.swift
 $(BUILD)/MockVoiceService: cmd/inkfall/Main.swift cmd/inkfall/Options.swift cmd/inkfall/Session.swift \
-  cmd/inkfall/PlaybackRoute.swift tests/mock_headphones.swift shared/LocalVoice.swift $(ENGINES) Makefile
+  cmd/inkfall/PlaybackRoute.swift Tests/mock_headphones.swift Sources/InkfallCore/LocalVoice.swift $(ENGINES) Makefile
 	$(call compile,-warnings-as-errors)
 $(BUILD)/LauncherTests: $(ENGINES) $(BUILD)/MockVoiceService
 $(BUILD)/DiscoveryTests: capture/Discovery.swift capture/Verification.swift capture/VoiceWindow.swift $(BUILD)/InkfallCapture
 $(BUILD)/EventTests $(BUILD)/SentenceStudyTests: capture/Events.swift capture/Trace.swift capture/SentenceStudy.swift
 $(BUILD)/SayTests: adapters/say/SayStream.swift $(ENGINES)
 $(BUILD)/PCMPlayerTests: adapters/elevenlabs/PCMPlayer.swift
-$(BUILD)/MonitorTests: menu/SkydiveMonitor.swift
-$(BUILD)/ElevenLabsVoicesTests: menu/ElevenLabsVoices.swift
-$(BUILD)/ElevenLabsPreviewTests: menu/ElevenLabsPreview.swift menu/ElevenLabsVoices.swift
-$(BUILD)/ElevenLabsKeychainTests: menu/ElevenLabsKeychain.swift
-$(BUILD)/MenuTests: menu/MenuModel.swift menu/InkfallMenu.swift menu/ElevenLabsPicker.swift \
-  menu/ElevenLabsPreview.swift menu/ElevenLabsVoices.swift menu/ElevenLabsKeychain.swift $(ENGINES)
 $(BUILD)/WatchdogTests: watchdog/StallWatch.swift
-$(BUILD)/MockElevenLabs: tests/mock_elevenlabs.swift adapters/elevenlabs/ElevenLabsStream.swift Makefile
+$(BUILD)/MockElevenLabs: Tests/mock_elevenlabs.swift adapters/elevenlabs/ElevenLabsStream.swift Makefile
 	$(call compile,-warnings-as-errors)
 
 $(BUILD)/VocaStreamTests: adapters/voca/tests/StreamTests.swift adapters/voca/VocaStream.swift Makefile

@@ -1,23 +1,24 @@
 import AVFoundation
-import Combine
+import Observation
 
 // Previewing a sample never configures the speech service.
+@Observable
 @MainActor
-final class ElevenLabsPreview: ObservableObject {
+final class ElevenLabsPreview {
     enum State: Equatable {
         case idle, loading(String), playing(String), failed(String)
     }
 
-    typealias Fetch = (URL) async throws -> Data
-    typealias Play = @MainActor (Data, @escaping (Bool) -> Void) throws -> () -> Void
+    typealias Fetch = @Sendable (URL) async throws -> Data
+    typealias Play = @MainActor (Data, @escaping @MainActor (Bool) -> Void) throws -> () -> Void
 
-    @Published private(set) var state = State.idle
+    private(set) var state = State.idle
     private let fetch: Fetch
     private let play: Play
-    private var download: Task<Void, Never>?
-    private var stopAudio: (() -> Void)?
-    private var generation = 0
-    private var replyPlaying = false
+    @ObservationIgnored private var download: Task<Void, Never>?
+    @ObservationIgnored private var stopAudio: (() -> Void)?
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var replyPlaying = false
 
     init(fetch: @escaping Fetch = { try await ElevenLabsVoices.sample(at: $0) },
          play: @escaping Play = SamplePlayer.start) {
@@ -75,18 +76,20 @@ final class ElevenLabsPreview: ObservableObject {
     }
 }
 
-private final class SamplePlayer: NSObject, AVAudioPlayerDelegate {
+private final class SamplePlayer: NSObject, AVAudioPlayerDelegate, @unchecked Sendable {
     private let player: AVAudioPlayer
-    private let completion: (Bool) -> Void
+    private let completion: @MainActor (Bool) -> Void
 
-    private init(data: Data, completion: @escaping (Bool) -> Void) throws {
+    @MainActor
+    private init(data: Data, completion: @escaping @MainActor (Bool) -> Void) throws {
         self.player = try AVAudioPlayer(data: data)
         self.completion = completion
         super.init()
         player.delegate = self
     }
 
-    static func start(_ data: Data, completion: @escaping (Bool) -> Void) throws -> () -> Void {
+    @MainActor
+    static func start(_ data: Data, completion: @escaping @MainActor (Bool) -> Void) throws -> () -> Void {
         let clip = try SamplePlayer(data: data, completion: completion)
         guard clip.player.play() else { throw CocoaError(.fileReadCorruptFile) }
         // AVAudioPlayer keeps a weak delegate. Keep it alive through playback.
@@ -97,10 +100,10 @@ private final class SamplePlayer: NSObject, AVAudioPlayerDelegate {
     }
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        DispatchQueue.main.async { self.completion(flag) }
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.completion(flag) } }
     }
 
     func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
-        DispatchQueue.main.async { self.completion(false) }
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.completion(false) } }
     }
 }

@@ -2,15 +2,18 @@
 
 ## Unreleased
 
-- [Open Package.swift in Xcode](CONTRIBUTING.md#open-in-xcode) and choose
-  **Inkfall App**. **⌘B** assembles and signs `.build/xcode/Inkfall.app`
-  with all five helpers. **⌘U** runs the voice and adapter tests offline.
-  Quit any other copy before using **⌘R** to launch the app.
-- Swift Package Manager builds the CLI, menu and helpers. The existing
-  `./run.sh` and `./menu.sh` commands still work with standalone Command
-  Line Tools. The Terminal build stays at `.build/Inkfall.app`.
-  `make test` runs the new `swift test` suite and the existing
-  process and playback checks.
+**Development builds require macOS 27 and Swift 6.4.** Building the menu
+requires full Xcode 27. Command Line Tools still support the CLI and live
+capture in a prebuilt app. The v0.1.1 download is unchanged.
+
+- [Open Package.swift in Xcode](CONTRIBUTING.md#open-in-xcode) and select
+  **Inkfall App**. **⌘B** signs `.build/xcode/Inkfall.app` with all five helpers. Quit any running copy before pressing **⌘R**.
+  The Terminal build stays at `.build/Inkfall.app`.
+- The menu uses Swift Observation for voice selection, previews and connection
+  status. Forgetting the ElevenLabs key switches active playback to macOS
+  even if the picker closes during deletion.
+- Run `make test` for the package and standalone process tests. The
+  separate voice meter experiment has been retired.
 
 ## [v0.1.1](https://github.com/ericlewis/inkfall/releases/tag/v0.1.1) · December 18, 2026
 

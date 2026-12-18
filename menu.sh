@@ -8,6 +8,10 @@ if (( $# > 1 )) || [[ $# == 1 && $1 != --build && $1 != --xcode ]]; then
 fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+if [[ $(/usr/bin/xcode-select -p) == /Library/Developer/CommandLineTools ]]; then
+    printf '%s\n' 'Building Inkfall.app requires full Xcode. Select Xcode or use ./run.sh for the CLI.' >&2
+    exit 1
+fi
 output=.build
 products=$output
 if [[ ${1:-} == --xcode ]]; then
@@ -36,7 +40,9 @@ check_destination() {
 }
 
 check_destination
-if [[ ${1:-} != --xcode ]]; then /usr/bin/make -s menu; fi
+if [[ ${1:-} != --xcode ]]; then
+    /usr/bin/make -s menu
+fi
 mkdir -p "$output"
 stage=$(mktemp -d "$output/menu.XXXXXX")
 cleanup() {
@@ -48,7 +54,7 @@ cleanup() {
 trap cleanup EXIT
 
 contents="$stage/Inkfall.app/Contents"
-mkdir -p "$contents"/{MacOS,Helpers}
+mkdir -p "$contents"/{MacOS,Helpers,Resources}
 cp menu/Info.plist "$contents/"
 cp "$products/InkfallMenu" "$contents/MacOS/Inkfall"
 for name in inkfall InkfallCapture InkfallWatchdog SaySpeaker ElevenLabsSpeaker; do

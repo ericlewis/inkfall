@@ -1,73 +1,86 @@
-import Combine
 import Foundation
+import Observation
 #if SWIFT_PACKAGE
 import InkfallCore
 #endif
 
+@Observable
 @MainActor
-final class MenuModel: ObservableObject {
-    @Published private(set) var voices: [LocalVoice] = []
-    @Published private(set) var pids: [Int32] = []
-    @Published private(set) var error: String?
-    @Published private var phase = Phase.idle
-    @Published private(set) var selection: SpeechSelection
+final class MenuModel {
+    struct VoiceGroup: Identifiable {
+        let language: String
+        let voices: [LocalVoice]
+        var id: String { language }
+    }
+
+    private(set) var macVoices: [LocalVoice] = []
+    private(set) var macVoiceGroups: [VoiceGroup] = []
+    private(set) var pids: [Int32] = []
+    private(set) var error: String?
+    private var phase = Phase.idle
+    private(set) var selection: SpeechSelection
+    private let defaults: UserDefaults
+    private let helpersDirectory: URL
+    private let adaptersDirectory: URL?
     private let loadKey: () async throws -> String
+    private let requestAlertPermission: @MainActor () async -> Bool
+    private let postAlert: @MainActor (String) -> Void
     private var apiKey: String?
-    private var cloudVoiceName: String?
-    @Published private(set) var localEngines: [SpeechEngine]
-    @Published private(set) var mode = "complete"
-    @Published private(set) var fallbackVoice: String?
-    @Published private(set) var usingFallback = false
+    private var elevenLabsVoiceName: String?
+    private(set) var additionalEngines: [SpeechEngine]
+    private(set) var mode = "complete"
+    private(set) var fallbackVoice: String?
+    private(set) var usingFallback = false
     let preview: ElevenLabsPreview
-    @Published private(set) var speaking = false {
+    private(set) var speaking = false {
         didSet { preview.setReplyPlaying(speaking) }
     }
-    @Published private(set) var alertsEnabled: Bool
-    @Published private(set) var requestingAlerts = false
-    private let bundledModels: [SpeechEngine]
-    @Published var autoConnect: Bool {
+    private(set) var alertsEnabled: Bool
+    private(set) var requestingAlerts = false
+    private let bundledEngines: [SpeechEngine]
+    var autoConnect: Bool {
         didSet {
-            UserDefaults.standard.set(autoConnect, forKey: "autoConnect")
+            defaults.set(autoConnect, forKey: "autoConnect")
             connectAutomatically()
         }
     }
-    @Published var bargeIn: Bool {
+    var bargeIn: Bool {
         didSet {
-            UserDefaults.standard.set(bargeIn, forKey: "bargeIn")
+            defaults.set(bargeIn, forKey: "bargeIn")
             if !bargeIn && voiceBargeIn { voiceBargeIn = false }
             else { configure() }
         }
     }
     // Experimental and intentionally scoped to this launch.
-    @Published var voiceBargeIn = false { didSet { configure() } }
-    @Published private(set) var voiceAvailable = true
+    var voiceBargeIn = false { didSet { configure() } }
+    private(set) var voiceBargeInAvailable = true
     var canUseVoiceBargeIn: Bool {
-        bargeIn && voiceAvailable && (usingFallback || selection.engine.directory == nil)
+        bargeIn && voiceBargeInAvailable && (usingFallback || selection.engine.directory == nil)
     }
-    var voiceDetail: String {
+    var voiceBargeInDetail: String {
         if !bargeIn { return "Turn on Barge-in first" }
-        if !voiceAvailable { return "Unavailable · Request stops only" }
+        if !voiceBargeInAvailable { return "Unavailable · Request stops only" }
         if !canUseVoiceBargeIn { return "Requires a built-in voice" }
         return "Verified headphones only"
     }
-    @Published var localVoice: String {
+    var macVoice: String {
         didSet {
-            UserDefaults.standard.set(localVoice, forKey: "localVoice")
-            useLocal()
+            defaults.set(macVoice, forKey: "localVoice")
+            useMacVoice()
         }
     }
 
     private enum Phase { case idle, loadingKey, connecting, listening, muted, disconnecting }
-    private var monitor: SkydiveMonitor?
-    private var session: MenuService?
-    private var pendingKey: (pid: Int32, task: Task<Void, Never>)?
-    private var needsSelection = false
-    private var attempted = Set<Int32>()
+    @ObservationIgnored private var monitor: AnyObject?
+    @ObservationIgnored private var service: MenuService?
+    @ObservationIgnored private var pendingKey: (pid: Int32, task: Task<Void, Never>)?
+    @ObservationIgnored private var needsSelection = false
+    @ObservationIgnored private var attempted = Set<Int32>()
 
     var active: Bool { phase != .idle }
     var ready: Bool { phase == .listening || phase == .muted }
     var muted: Bool { phase == .muted }
-    var cloud: Bool { selection.engine.requiresKey }
+    var usingElevenLabs: Bool { selection.engine.requiresKey }
     var hasActiveKey: Bool { apiKey != nil }
     var selectedEngine: String {
         let engine = selection.engine
@@ -75,7 +88,7 @@ final class MenuModel: ObservableObject {
         return engine.models.first { $0.id == selection.model }?.name ?? engine.name
     }
     var selectedVoice: String {
-        if cloud, let cloudVoiceName { return cloudVoiceName }
+        if usingElevenLabs, let elevenLabsVoiceName { return elevenLabsVoiceName }
         if selection.voice.isEmpty { return selection.engine == .say ? "System Default" : selection.engine.name }
         return selection.engine.voices.first { $0.id == selection.voice }?.name ?? selection.voice
     }
@@ -92,27 +105,41 @@ final class MenuModel: ObservableObject {
         }
     }
 
-    init(preview: ElevenLabsPreview? = nil, loadKey: (() async throws -> String)? = nil) {
+    init(
+        preview: ElevenLabsPreview? = nil,
+        defaults: UserDefaults = .standard,
+        helpersDirectory: URL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers"),
+        adaptersDirectory: URL? = nil,
+        loadLocalVoices: @escaping @Sendable () -> [LocalVoice] = { LocalVoice.installed() },
+        requestAlertPermission: @escaping @MainActor () async -> Bool = { await MenuAlerts.shared.requestPermission() },
+        postAlert: @escaping @MainActor (String) -> Void = { MenuAlerts.shared.post($0) },
+        observeSkydive: @MainActor (@escaping @MainActor ([Int32]) -> Void) -> AnyObject? = { SkydiveMonitor(onChange: $0) },
+        loadKey: (() async throws -> String)? = nil
+    ) {
         self.preview = preview ?? ElevenLabsPreview()
+        self.defaults = defaults
+        self.helpersDirectory = helpersDirectory
+        self.adaptersDirectory = adaptersDirectory
+        self.requestAlertPermission = requestAlertPermission
+        self.postAlert = postAlert
         self.loadKey = loadKey ?? { try await ElevenLabsKeychain.shared.load() }
-        let defaults = UserDefaults.standard
         autoConnect = defaults.bool(forKey: "autoConnect")
         bargeIn = defaults.object(forKey: "bargeIn") as? Bool ?? true
         alertsEnabled = defaults.bool(forKey: "errorNotifications")
         if let name = defaults.string(forKey: "fallbackVoice") {
             fallbackVoice = SpeechEngine.say.select(voice: name)?.voice
         }
-        let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers")
-        bundledModels = SpeechEngine.builtIns.filter { !$0.models.isEmpty && $0.available(in: helpers) }
-        localEngines = bundledModels + AdapterCatalog.discover()
+        bundledEngines = SpeechEngine.builtIns.filter { !$0.models.isEmpty && $0.available(in: helpersDirectory) }
+        let discovered = adaptersDirectory.map { AdapterCatalog.discover(in: $0) } ?? AdapterCatalog.discover()
+        additionalEngines = bundledEngines + discovered
         let voice = defaults.string(forKey: "localVoice") ?? ""
-        localVoice = voice
+        macVoice = voice
         // Older builds remembered only the last Voca model and macOS voice.
         let saved = defaults.object(forKey: "lastSelection") as? [String: Any]
             ?? defaults.object(forKey: "localModel") as? [String: Any]
-        selection = Self.macVoice(voice)
+        selection = Self.macVoiceSelection(voice)
         if let saved, let id = saved["engine"] as? String {
-            let engines = [SpeechEngine.say, .elevenLabs] + localEngines
+            let engines = [SpeechEngine.say, .elevenLabs] + additionalEngines
             if let engine = engines.first(where: { $0.id == id }),
                engine.revision == saved["revision"] as? String,
                let voiceID = saved["voice"] as? String,
@@ -120,7 +147,7 @@ final class MenuModel: ObservableObject {
                                           speed: saved["speed"] as? Double,
                                           settings: saved["settings"] as? [String: String] ?? [:]) {
                 selection = choice
-                if engine.requiresKey { cloudVoiceName = saved["name"] as? String }
+                if engine.requiresKey { elevenLabsVoiceName = saved["name"] as? String }
                 if engine.supportsChunks && saved["mode"] as? String == "stream" { mode = "stream" }
             } else {
                 needsSelection = true
@@ -129,21 +156,29 @@ final class MenuModel: ObservableObject {
                 }
             }
         }
-        monitor = SkydiveMonitor { [weak self] pids in
+        monitor = observeSkydive { [weak self] pids in
             guard let self else { return }
             self.pids = pids
             // A manual stop or failed attach lasts until that instance goes away.
             self.attempted.formIntersection(pids)
-            if let pid = self.session?.pid ?? self.pendingKey?.pid, !pids.contains(pid) { self.disconnect() }
+            if let pid = self.service?.pid ?? self.pendingKey?.pid, !pids.contains(pid) { self.disconnect() }
             self.connectAutomatically()
         }
         Task { [weak self] in
-            let voices = await Task.detached(priority: .utility) { LocalVoice.installed() }.value
-            self?.voices = voices
+            let voices = await Task.detached(priority: .utility) { loadLocalVoices() }.value
+            guard let self else { return }
+            let grouped = Dictionary(grouping: voices) { voice in
+                let language = String(voice.locale.prefix { $0 != "_" && $0 != "-" })
+                return Locale.current.localizedString(forLanguageCode: language)?.capitalized ?? language
+            }
+            self.macVoices = voices
+            self.macVoiceGroups = grouped.keys.sorted().map {
+                VoiceGroup(language: $0, voices: grouped[$0] ?? [])
+            }
         }
     }
 
-    private static func macVoice(_ name: String) -> SpeechSelection {
+    private static func macVoiceSelection(_ name: String) -> SpeechSelection {
         SpeechEngine.say.select(voice: name) ?? .systemVoice
     }
 
@@ -151,8 +186,8 @@ final class MenuModel: ObservableObject {
         guard !requestingAlerts else { return }
         requestingAlerts = true
         defer { requestingAlerts = false }
-        alertsEnabled = enabled ? await MenuAlerts.shared.requestPermission() : false
-        UserDefaults.standard.set(alertsEnabled, forKey: "errorNotifications")
+        alertsEnabled = enabled ? await requestAlertPermission() : false
+        defaults.set(alertsEnabled, forKey: "errorNotifications")
         if enabled && !alertsEnabled {
             error = "Allow Inkfall alerts in System Settings → Notifications."
         }
@@ -160,16 +195,16 @@ final class MenuModel: ObservableObject {
 
     private func report(_ message: String) {
         error = message
-        if alertsEnabled { MenuAlerts.shared.post(message) }
+        if alertsEnabled { postAlert(message) }
     }
 
     // nil disables fallback. An empty name means the macOS system voice.
     func setFallback(_ voice: String?) {
         if let voice {
             guard SpeechEngine.say.select(voice: voice) != nil else { return }
-            UserDefaults.standard.set(voice, forKey: "fallbackVoice")
+            defaults.set(voice, forKey: "fallbackVoice")
         } else {
-            UserDefaults.standard.removeObject(forKey: "fallbackVoice")
+            defaults.removeObject(forKey: "fallbackVoice")
         }
         fallbackVoice = voice
         if usingFallback && voice == nil {
@@ -183,15 +218,16 @@ final class MenuModel: ObservableObject {
     private func activateFallback() {
         usingFallback = true
         error = nil
-        if alertsEnabled { MenuAlerts.shared.post("The preferred player is unavailable. Using the macOS fallback voice.") }
+        if alertsEnabled { postAlert("The preferred player is unavailable. Using the macOS fallback voice.") }
     }
 
     func refreshAdapters() {
-        let engines = bundledModels + AdapterCatalog.discover()
-        if engines != localEngines { localEngines = engines }
+        let discovered = adaptersDirectory.map { AdapterCatalog.discover(in: $0) } ?? AdapterCatalog.discover()
+        let engines = bundledEngines + discovered
+        if engines != additionalEngines { additionalEngines = engines }
         if selection.engine.directory != nil && !engines.contains(selection.engine) {
             needsSelection = true
-            selection = Self.macVoice(localVoice)
+            selection = Self.macVoiceSelection(macVoice)
             mode = "complete"
             if fallbackVoice != nil && active {
                 activateFallback()
@@ -219,7 +255,7 @@ final class MenuModel: ObservableObject {
         error = nil
         // Never open capture with a temporary local voice while Keychain is
         // unlocking. A newer selection or a disconnect wins over a late read.
-        if cloud && apiKey == nil {
+        if usingElevenLabs && apiKey == nil {
             phase = .loadingKey
             let task = Task { [weak self, loadKey] in
                 do {
@@ -247,9 +283,12 @@ final class MenuModel: ObservableObject {
     }
 
     private func startService(pid: Int32) {
-        voiceAvailable = true
+        voiceBargeInAvailable = true
         phase = .connecting
-        session = MenuService(pid: pid) { [weak self] state in
+        service = MenuService(
+            pid: pid,
+            executableURL: helpersDirectory.appendingPathComponent("inkfall")
+        ) { [weak self] state in
             self?.receive(state)
         }
         configure()
@@ -265,7 +304,7 @@ final class MenuModel: ObservableObject {
             return
         }
         phase = .disconnecting
-        session?.close()
+        service?.close()
     }
 
     private func receive(_ state: String?) {
@@ -275,7 +314,7 @@ final class MenuModel: ObservableObject {
             if state == nil && phase != .disconnecting {
                 report("The Skydive connection ended unexpectedly.")
             }
-            session = nil
+            service = nil
             phase = .idle
             usingFallback = false
             connectAutomatically()
@@ -284,7 +323,7 @@ final class MenuModel: ObservableObject {
         guard phase != .disconnecting else { return }
         switch state {
         case "voice_unavailable":
-            voiceAvailable = false
+            voiceBargeInAvailable = false
             if voiceBargeIn { voiceBargeIn = false }
         case "speaking": speaking = true
         case "quiet": speaking = false
@@ -309,12 +348,12 @@ final class MenuModel: ObservableObject {
             return
         }
         guard phase == .listening else { return }
-        session?.send(["type": "stop_speaking"])
+        service?.send(["type": "stop_speaking"])
     }
 
     private func effectiveKey(_ entered: String) -> String {
         let value = entered.trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty && cloud ? apiKey ?? "" : value
+        return value.isEmpty && usingElevenLabs ? apiKey ?? "" : value
     }
 
     func fetchVoices(key: String) async throws -> [ElevenLabsVoice] {
@@ -331,34 +370,41 @@ final class MenuModel: ObservableObject {
         }
         error = nil
         if selection.engine != choice.engine { mode = "complete" }
-        cloudVoiceName = name
+        elevenLabsVoiceName = name
         selection = choice
         apiKey = key
         selectionChanged()
     }
 
-    func useLocal() {
-        let choice = Self.macVoice(localVoice)
+    func forgetElevenLabsKey(remove: @MainActor () async throws -> Void) async throws {
+        try await remove()
+        // Dismissing the picker can cancel its task during deletion. Once the
+        // key is gone, stop using it in the active service and saved selection.
+        if usingElevenLabs { useMacVoice() }
+    }
+
+    func useMacVoice() {
+        let choice = Self.macVoiceSelection(macVoice)
         error = nil
         if selection.engine != choice.engine { mode = "complete" }
         selection = choice
         apiKey = nil
-        cloudVoiceName = nil
+        elevenLabsVoiceName = nil
         selectionChanged()
     }
 
-    func useModel(_ engine: SpeechEngine, model: String?, voice: String, speed: Double? = nil,
-                  settings: [String: String]? = nil) {
+    func useEngine(_ engine: SpeechEngine, model: String?, voice: String, speed: Double? = nil,
+                   settings: [String: String]? = nil) {
         let same = selection.engine == engine
         let values = settings ?? (same ? selection.settings : [:])
-        guard localEngines.contains(engine),
+        guard additionalEngines.contains(engine),
               let choice = engine.select(model: model, voice: voice, speed: speed, settings: values) else {
             error = "This model, voice or option is unavailable."
             return
         }
         error = nil
         apiKey = nil
-        cloudVoiceName = nil
+        elevenLabsVoiceName = nil
         if !same { mode = "complete" }
         selection = choice
         selectionChanged()
@@ -367,8 +413,8 @@ final class MenuModel: ObservableObject {
     func setOption(_ id: String, value: String) {
         var values = selection.settings
         values[id] = value
-        useModel(selection.engine, model: selection.model, voice: selection.voice,
-                 speed: selection.speed, settings: values)
+        useEngine(selection.engine, model: selection.model, voice: selection.voice,
+                  speed: selection.speed, settings: values)
     }
 
     func setStreaming(_ enabled: Bool) {
@@ -380,14 +426,14 @@ final class MenuModel: ObservableObject {
     // Only an applied voice is a playback preference. In particular, browsing
     // a different ElevenLabs account must not pair its key with an older ID.
     func didSaveKey(_ key: String) {
-        if cloud && key != apiKey {
+        if usingElevenLabs && key != apiKey {
             if pendingKey != nil { disconnect() }
-            UserDefaults.standard.removeObject(forKey: "lastSelection")
+            defaults.removeObject(forKey: "lastSelection")
             // A restored voice without its original key would otherwise
             // read the replacement from Keychain on the next connection.
             if apiKey == nil {
-                selection = Self.macVoice(localVoice)
-                cloudVoiceName = nil
+                selection = Self.macVoiceSelection(macVoice)
+                elevenLabsVoiceName = nil
             }
         }
     }
@@ -397,10 +443,10 @@ final class MenuModel: ObservableObject {
                                     "settings": selection.settings, "mode": mode]
         saved["model"] = selection.model
         saved["speed"] = selection.speed
-        saved["name"] = cloudVoiceName
+        saved["name"] = elevenLabsVoiceName
         saved["revision"] = selection.engine.revision
-        UserDefaults.standard.set(saved, forKey: "lastSelection")
-        UserDefaults.standard.removeObject(forKey: "localModel")
+        defaults.set(saved, forKey: "lastSelection")
+        defaults.removeObject(forKey: "localModel")
         needsSelection = false
     }
 
@@ -417,13 +463,13 @@ final class MenuModel: ObservableObject {
     }
 
     private func configure() {
-        guard let session, phase != .disconnecting else { return }
+        guard let service, phase != .disconnecting else { return }
         var message: [String: Any] = ["type": "configure", "barge_in": bargeIn]
         if voiceBargeIn && canUseVoiceBargeIn { message["voice_barge_in"] = true }
         if usingFallback, let fallbackVoice {
             message["tts"] = "say"
             message["voice"] = fallbackVoice
-            session.send(message)
+            service.send(message)
             return
         }
         message["tts"] = selection.engine.id
@@ -435,7 +481,7 @@ final class MenuModel: ObservableObject {
         if mode != "complete" { message["mode"] = mode }
         message["api_key"] = apiKey
         message["fallback_voice"] = fallbackVoice
-        session.send(message)
+        service.send(message)
     }
 }
 
@@ -444,12 +490,12 @@ private final class MenuService {
     private let input = Pipe()
     private let writes = DispatchQueue(label: "inkfall.service.commands")
 
-    init(pid: Int32, report: @escaping @MainActor (String?) -> Void) {
+    init(pid: Int32, executableURL: URL, report: @escaping @MainActor (String?) -> Void) {
         self.pid = pid
         writes.async { [input] in
             let process = Process()
             let output = Pipe()
-            process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/inkfall")
+            process.executableURL = executableURL
             process.arguments = ["--unsafe-live", "--service", "--pid", String(pid)]
             process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("ELEVENLABS_") }
             process.standardInput = input
@@ -464,7 +510,7 @@ private final class MenuService {
             guard fcntl(fd, F_SETNOSIGPIPE, 1) == 0, fcntl(fd, F_SETFL, O_NONBLOCK) == 0,
                   (try? process.run()) != nil else {
                 try? input.fileHandleForWriting.close()
-                DispatchQueue.main.async { report(nil) }
+                DispatchQueue.main.async { MainActor.assumeIsolated { report(nil) } }
                 return
             }
 
@@ -479,11 +525,11 @@ private final class MenuService {
                     while let end = pending.firstIndex(of: 10) {
                         let message = try? JSONSerialization.jsonObject(with: pending[..<end]) as? [String: String]
                         let state = message?["state"] ?? "error"
-                        DispatchQueue.main.async { report(state) }
+                        DispatchQueue.main.async { MainActor.assumeIsolated { report(state) } }
                         pending.removeSubrange(...end)
                     }
                     guard pending.count <= 1024 else {
-                        DispatchQueue.main.async { report("error") }
+                        DispatchQueue.main.async { MainActor.assumeIsolated { report("error") } }
                         break
                     }
                 }

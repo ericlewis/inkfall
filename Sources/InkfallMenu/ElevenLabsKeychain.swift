@@ -5,12 +5,12 @@ import Security
 actor ElevenLabsKeychain {
     static let shared = ElevenLabsKeychain()
 
-    struct Calls {
+    struct Calls: Sendable {
         typealias Query = [String: Any]
-        let lookup: (Query) -> (OSStatus, Data?)
-        let add: (Query) -> OSStatus
-        let update: (Query, Query) -> OSStatus
-        let remove: (Query) -> OSStatus
+        let lookup: @Sendable (Query) -> (OSStatus, Data?)
+        let add: @Sendable (Query) -> OSStatus
+        let update: @Sendable (Query, Query) -> OSStatus
+        let remove: @Sendable (Query) -> OSStatus
 
         static let system = Calls(
             lookup: { query in

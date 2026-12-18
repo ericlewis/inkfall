@@ -91,8 +91,8 @@ In terminal mode, an anonymous pipe connects the capture helper
 directly to the selected speech adapter. `--pipe` exposes that same output
 on stdout.
 
-The [menu app](../menu/InkfallApp.swift) uses the
-[workspace monitor](../menu/SkydiveMonitor.swift) to detect when Skydive
+The [menu app](../Sources/InkfallMenu/InkfallApp.swift) uses the
+[workspace monitor](../Sources/InkfallMenu/SkydiveMonitor.swift) to detect when Skydive
 opens or quits. When you first connect with a restored ElevenLabs voice,
 the menu retrieves the key from Keychain before starting capture. It
 reuses that key in memory while ElevenLabs stays selected. If Keychain
@@ -143,13 +143,13 @@ failed capture or bypass any attachment checks.
 Install Apple’s [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
 with `xcode-select --install` or use full Xcode. Live capture needs
 `LLDB.framework`, its matching `debugserver`, and `dyld_info` for offline
-discovery. Inkfall doesn't bundle those components. The prebuilt CLI’s
+discovery. Inkfall doesn’t bundle those components. Only building the menu
+from `main` requires full Xcode. The prebuilt CLI’s
 `--stdin` mode runs without loading the capture helper.
 
 The v0.1.1 ZIP checks the standalone tools first, then Xcode. For source
 builds, [Package.swift](../Package.swift) links the capture helper against
-the selected toolchain.
-The capture helper searches its framework directory first and the other
+the selected toolchain. The helper searches that framework directory first and the other
 toolchain’s standard location second. Those locations are
 `/Library/Developer/CommandLineTools/Library/PrivateFrameworks` and
 `/Applications/Xcode.app/Contents/SharedFrameworks`. A build made with
@@ -222,6 +222,7 @@ renderer test. The menu and default CLI playback still wait for `ready`.
 <summary>Inspect event timing without printing replies</summary>
 
 ```sh
+./run.sh --help > /dev/null  # Stage the capture helper without attaching.
 .build/InkfallCapture --unsafe-live --trace-updates > /dev/null
 ```
 
@@ -237,17 +238,22 @@ in process arguments, so use only non-sensitive test text.
 
 ## Verification
 
-Run from the repository root with Command Line Tools or Xcode selected. Start with the
-[offline build and unit tests](../CONTRIBUTING.md#build-and-test).
+Run the [offline checks](../CONTRIBUTING.md#build-and-test) from the
+repository root with Command Line Tools or Xcode selected.
 
 ```sh
-./menu.sh --build
-/usr/bin/codesign --verify --deep --strict .build/Inkfall.app
 make test
 ./adapters/cloud/test.sh
 ```
 
-Run the debugger fixtures separately. The first starts a small test
+With full Xcode selected, you can also verify the signed menu app.
+
+```sh
+./menu.sh --build
+/usr/bin/codesign --verify --deep --strict .build/Inkfall.app
+```
+
+Run the debugger fixtures separately. The first command starts a small test
 program and checks capture, resume, backpressure and detach. It deliberately
 stalls that test process for five seconds to verify recovery. The second
 also requires the LiveKit framework bundled with ChatGPT in

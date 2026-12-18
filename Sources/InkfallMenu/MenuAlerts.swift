@@ -1,7 +1,7 @@
 import UserNotifications
 
 // Only fixed messages from MenuModel reach Notification Center.
-final class MenuAlerts: NSObject, UNUserNotificationCenterDelegate {
+final class MenuAlerts: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
     static let shared = MenuAlerts()
 
     func requestPermission() async -> Bool {
