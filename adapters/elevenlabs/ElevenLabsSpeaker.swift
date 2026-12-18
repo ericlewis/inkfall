@@ -1,4 +1,5 @@
 import Foundation
+import InkfallCore
 
 private func diagnostic(_ message: String) {
     FileHandle.standardError.write(Data(("ElevenLabs: \(message)\n").utf8))

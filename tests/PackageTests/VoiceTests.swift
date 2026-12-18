@@ -1,8 +1,9 @@
 import Foundation
+import InkfallCore
+import Testing
 
-@main
 struct VoiceTests {
-    static func main() throws {
+    @Test func parseMultilingualVoiceNames() {
         let fixture = """
           Majed     ar_001    # مرحبا
         Bad News   en_US     # Hello! # More
@@ -19,7 +20,9 @@ struct VoiceTests {
             "Majed": "ar_001", "Bad News": "en_US", "Eddy (English (UK))": "en_GB",
             "Eddy (English (US))": "en_US", "Léa-Marie (Premium)": "fr-CA", "小美": "zh_Hant_TW"
         ])
+    }
 
+    @Test func installedVoicesMatchSystemListing() throws {
         // Compare the menu's choices to the system's silent voice listing.
         let process = Process()
         let output = Pipe()
@@ -31,25 +34,25 @@ struct VoiceTests {
         try process.run()
         let listing = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
-        precondition(process.terminationStatus == 0)
+        try #require(process.terminationStatus == 0)
         var expected: [String: String] = [:]
         for line in listing.split(whereSeparator: \.isNewline) {
             let fields = line.prefix { $0 != "#" }.trimmingCharacters(in: .whitespaces)
             guard let separator = fields.lastIndex(where: \.isWhitespace) else {
-                preconditionFailure("Missing locale in voice listing")
+                Issue.record("Missing locale in voice listing")
+                continue
             }
             let name = fields[..<separator].trimmingCharacters(in: .whitespaces)
             if expected[name] == nil { expected[name] = String(fields[fields.index(after: separator)...]) }
         }
-        precondition(!expected.isEmpty)
+        try #require(!expected.isEmpty)
         check(LocalVoice.installed(), against: expected)
-        print("Voice tests passed (\(expected.count) installed names)")
     }
 
-    private static func check(_ voices: [LocalVoice], against expected: [String: String]) {
-        precondition(Set(voices.map(\.id)) == Set(expected.keys) && voices.count == expected.count)
+    private func check(_ voices: [LocalVoice], against expected: [String: String]) {
+        #expect(Set(voices.map(\.id)) == Set(expected.keys) && voices.count == expected.count)
         for voice in voices {
-            precondition(voice.name == voice.id && expected[voice.name] == voice.locale)
+            #expect(voice.name == voice.id && expected[voice.name] == voice.locale)
         }
     }
 }

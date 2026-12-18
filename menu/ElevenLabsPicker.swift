@@ -1,4 +1,7 @@
 import SwiftUI
+#if SWIFT_PACKAGE
+import InkfallCore
+#endif
 
 struct ElevenLabsPicker: View {
     @ObservedObject var model: MenuModel

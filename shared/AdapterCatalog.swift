@@ -4,11 +4,11 @@ import Foundation
 
 // Data only. A manifest cannot specify executable paths, environment variables,
 // credentials or command lines. A drop-in has one conventional entry point.
-struct AdapterManifest: Codable, Equatable {
-    struct Option: Codable, Equatable, Identifiable {
-        let id: String
-        let name: String
-        let choices: [SpeechEngine.Choice]
+package struct AdapterManifest: Codable, Equatable {
+    package struct Option: Codable, Equatable, Identifiable {
+        package let id: String
+        package let name: String
+        package let choices: [SpeechEngine.Choice]
     }
     struct Rate: Codable, Equatable {
         let min: Double
@@ -19,7 +19,7 @@ struct AdapterManifest: Codable, Equatable {
     let id: String
     let name: String
     let models: [SpeechEngine.Choice]?
-    var voices: [SpeechEngine.Choice]?
+    package var voices: [SpeechEngine.Choice]?
     let speed: Rate?
     let features: [String]?
     let options: [Option]?
@@ -62,8 +62,8 @@ struct AdapterManifest: Codable, Equatable {
     }
 }
 
-enum AdapterCatalog {
-    static var root: URL {
+package enum AdapterCatalog {
+    package static var root: URL {
         if let path = ProcessInfo.processInfo.environment["INKFALL_ADAPTER_DIR"], path.hasPrefix("/") {
             return URL(fileURLWithPath: path, isDirectory: true)
         }
@@ -89,7 +89,7 @@ enum AdapterCatalog {
         return digest.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
-    static func installed(_ id: String, in root: URL = root) -> SpeechEngine? {
+    package static func installed(_ id: String, in root: URL = root) -> SpeechEngine? {
         guard AdapterManifest.validID(id), id != "none",
               !SpeechEngine.builtIns.contains(where: { $0.id == id }),
               isKind(root, .typeDirectory) else { return nil }
@@ -109,7 +109,7 @@ enum AdapterCatalog {
         return record.engine(at: directory, revision: revision(directory: directory, manifest: data, executable: executable))
     }
 
-    static func discover(in root: URL = root, report: (String) -> Void = { _ in }) -> [SpeechEngine] {
+    package static func discover(in root: URL = root, report: (String) -> Void = { _ in }) -> [SpeechEngine] {
         guard isKind(root, .typeDirectory),
               let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return [] }
         return names.sorted().compactMap { name in

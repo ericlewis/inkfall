@@ -1,5 +1,8 @@
 import AVFoundation
 import Foundation
+#if SWIFT_PACKAGE
+import InkfallCore
+#endif
 
 private enum PCMError: Error {
     case invalidAudio

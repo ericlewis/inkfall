@@ -2,17 +2,25 @@
 set -euo pipefail
 unset ELEVENLABS_API_KEY
 
-if (( $# > 1 )) || [[ $# == 1 && $1 != --build ]]; then
+if (( $# > 1 )) || [[ $# == 1 && $1 != --build && $1 != --xcode ]]; then
     printf 'Usage: ./menu.sh [--build]\n' >&2
     exit 2
 fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-app=.build/Inkfall.app
+output=.build
+products=$output
+if [[ ${1:-} == --xcode ]]; then
+    # The shared scheme has already built every product in DerivedData.
+    output=.build/xcode
+    products=${BUILT_PRODUCTS_DIR:?Run the Inkfall App scheme in Xcode}
+    [[ $products == /* && -x $products/InkfallMenu ]] || exit 1
+fi
+app="$output/Inkfall.app"
 
 check_destination() {
-    if [[ -L .build || -L $app ]]; then
-        printf 'Refusing to build through a symlink at .build or %s.\n' "$app" >&2
+    if [[ -L .build || -L $output || -L $app ]]; then
+        printf 'Refusing to package through a symlink at .build, %s or %s.\n' "$output" "$app" >&2
         exit 1
     fi
     [[ -e $app ]] || return 0
@@ -20,15 +28,17 @@ check_destination() {
         printf 'Refusing to replace an unverified bundle at %s.\n' "$app" >&2
         exit 1
     fi
-    if /usr/sbin/lsof -t "$app/Contents/MacOS/Inkfall" >/dev/null; then
+    # Xcode's LLDB server keeps a read-only mapping after the app exits.
+    if /usr/sbin/lsof -t -a -c Inkfall "$app/Contents/MacOS/Inkfall" >/dev/null; then
         printf 'Quit Inkfall from the menu bar before rebuilding.\n' >&2
         exit 1
     fi
 }
 
 check_destination
-mkdir -p .build
-stage=$(mktemp -d .build/menu.XXXXXX)
+if [[ ${1:-} != --xcode ]]; then /usr/bin/make -s menu; fi
+mkdir -p "$output"
+stage=$(mktemp -d "$output/menu.XXXXXX")
 cleanup() {
     if [[ -d $stage/previous.app && ! -e $app ]]; then
         mv "$stage/previous.app" "$app"
@@ -37,13 +47,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-/usr/bin/make -s menu
 contents="$stage/Inkfall.app/Contents"
 mkdir -p "$contents"/{MacOS,Helpers}
 cp menu/Info.plist "$contents/"
-cp .build/InkfallMenu "$contents/MacOS/Inkfall"
+cp "$products/InkfallMenu" "$contents/MacOS/Inkfall"
 for name in inkfall InkfallCapture InkfallWatchdog SaySpeaker ElevenLabsSpeaker; do
-    cp ".build/$name" "$contents/Helpers/"
+    cp "$products/$name" "$contents/Helpers/"
     /usr/bin/codesign --force --sign - "$contents/Helpers/$name"
 done
 # Only include explicitly installed engines. Keep libraries with their

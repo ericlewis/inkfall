@@ -1,9 +1,9 @@
 # Apple Command Line Tools or Xcode provide the compiler, SDK and debugger.
 unexport ELEVENLABS_API_KEY
-SWIFTC = /usr/bin/xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0
+SWIFT = /usr/bin/xcrun swift
+SWIFTC = /usr/bin/xcrun swiftc -parse-as-library -package-name Inkfall -swift-version 5 -target arm64-apple-macosx14.0
 BUILD = .build
-# Link against the selected developer tools. Keep both runtime locations
-# so a prebuilt helper can run with either installation.
+# The debugger fixture compiles the capture sources with CAPTURE_TESTS.
 DEV_ROOT := $(shell /usr/bin/xcode-select -p)
 CLT_ROOT := /Library/Developer/CommandLineTools
 CLT_FRAMEWORKS := $(CLT_ROOT)/Library/PrivateFrameworks
@@ -20,11 +20,19 @@ LLDB_FLAGS = -cxx-interoperability-mode=default -Xcc -std=c++17 -I capture -I ve
 LLDB_HEADERS = capture/LLDB.h capture/module.modulemap $(wildcard vendor/lldb/include/lldb/*.h vendor/lldb/include/lldb/API/*.h)
 CAPTURE = $(wildcard capture/*.swift)
 ENGINES = shared/SpeechEngine.swift shared/AdapterCatalog.swift
-CLI = $(addprefix $(BUILD)/,inkfall InkfallCapture InkfallWatchdog SaySpeaker ElevenLabsSpeaker)
+CLI = inkfall InkfallCapture InkfallWatchdog SaySpeaker ElevenLabsSpeaker
 
 .PHONY: all menu test test-debugger test-livekit
-all: $(CLI)
-menu: all $(BUILD)/InkfallMenu
+# SwiftPM builds the product and its helper executables. Stage them side by
+# side for the launchers, optional adapters, and process-level tests.
+all: PRODUCT = inkfall
+menu: PRODUCT = InkfallMenu
+all menu:
+	@log=$$($(SWIFT) build -c release --product $(PRODUCT) 2>&1) || { printf '%s\n' "$$log" >&2; exit 1; }
+	@/usr/bin/install -C -S -m 755 $(addprefix $(BUILD)/release/,$(sort $(CLI) $(PRODUCT))) $(BUILD)/
+
+$(addprefix $(BUILD)/,$(CLI)): | all
+$(BUILD)/InkfallMenu: | menu
 
 # Build to a temporary path so a failed rebuild leaves the old binary usable.
 define compile
@@ -32,19 +40,6 @@ define compile
 	@set -e; tmp=$$(mktemp "$@.XXXXXX"); trap 'rm -f "$$tmp"' EXIT; \
 	  $(SWIFTC) $(1) $(filter %.swift,$^) -o "$$tmp"; mv -f "$$tmp" "$@"
 endef
-
-$(BUILD)/inkfall: $(wildcard cmd/inkfall/*.swift) menu/LocalVoice.swift $(ENGINES) Makefile
-	$(call compile,-O)
-$(BUILD)/InkfallMenu: $(wildcard menu/*.swift) $(ENGINES) Makefile
-	$(call compile,-O)
-$(BUILD)/SaySpeaker: $(wildcard adapters/say/*.swift) menu/LocalVoice.swift $(ENGINES) Makefile
-	$(call compile,-O)
-$(BUILD)/ElevenLabsSpeaker: $(wildcard adapters/elevenlabs/*.swift) $(ENGINES) Makefile
-	$(call compile,-O)
-$(BUILD)/InkfallWatchdog: $(wildcard watchdog/*.swift) Makefile
-	$(call compile,-O)
-$(BUILD)/InkfallCapture: $(CAPTURE) $(LLDB_HEADERS) Makefile
-	$(call compile,-O $(LLDB_FLAGS))
 
 $(BUILD)/FixtureMeter.o: tests/FixtureMeter.s Makefile
 	@mkdir -p "$(@D)"
@@ -60,22 +55,20 @@ test-debugger: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 test-livekit: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 	@$(BUILD)/DebuggerTests livekit
 
-TESTS = AdapterTests DiscoveryTests EventTests SentenceStudyTests LauncherTests SayTests ElevenLabsTests ElevenLabsVoicesTests ElevenLabsKeychainTests VoiceTests MonitorTests MenuTests WatchdogTests
+TESTS = DiscoveryTests EventTests SentenceStudyTests LauncherTests SayTests ElevenLabsTests ElevenLabsVoicesTests ElevenLabsKeychainTests MonitorTests MenuTests WatchdogTests
 TESTS += ElevenLabsPreviewTests PCMPlayerTests HeadphoneTests
 TEST_BINS = $(addprefix $(BUILD)/,$(TESTS))
 $(TEST_BINS): $(BUILD)/%: tests/%.swift Makefile
 	$(call compile,-warnings-as-errors)
-$(BUILD)/AdapterTests: $(ENGINES)
 $(BUILD)/HeadphoneTests: cmd/inkfall/HeadphoneOutput.swift
 $(BUILD)/MockVoiceService: cmd/inkfall/Main.swift cmd/inkfall/Options.swift cmd/inkfall/Session.swift \
-  cmd/inkfall/PlaybackRoute.swift tests/mock_headphones.swift menu/LocalVoice.swift $(ENGINES) Makefile
+  cmd/inkfall/PlaybackRoute.swift tests/mock_headphones.swift shared/LocalVoice.swift $(ENGINES) Makefile
 	$(call compile,-warnings-as-errors)
 $(BUILD)/LauncherTests: $(ENGINES) $(BUILD)/MockVoiceService
 $(BUILD)/DiscoveryTests: capture/Discovery.swift capture/Verification.swift capture/VoiceWindow.swift $(BUILD)/InkfallCapture
 $(BUILD)/EventTests $(BUILD)/SentenceStudyTests: capture/Events.swift capture/Trace.swift capture/SentenceStudy.swift
 $(BUILD)/SayTests: adapters/say/SayStream.swift $(ENGINES)
 $(BUILD)/PCMPlayerTests: adapters/elevenlabs/PCMPlayer.swift
-$(BUILD)/VoiceTests: menu/LocalVoice.swift
 $(BUILD)/MonitorTests: menu/SkydiveMonitor.swift
 $(BUILD)/ElevenLabsVoicesTests: menu/ElevenLabsVoices.swift
 $(BUILD)/ElevenLabsPreviewTests: menu/ElevenLabsPreview.swift menu/ElevenLabsVoices.swift
@@ -90,5 +83,6 @@ $(BUILD)/VocaStreamTests: adapters/voca/tests/StreamTests.swift adapters/voca/Vo
 	$(call compile,-warnings-as-errors)
 
 test: all $(TEST_BINS) $(BUILD)/MockElevenLabs $(BUILD)/VocaStreamTests
+	@$(SWIFT) test
 	@set -e; for binary in $(TEST_BINS); do echo "Running $$binary"; "$$binary"; done
 	@$(BUILD)/VocaStreamTests

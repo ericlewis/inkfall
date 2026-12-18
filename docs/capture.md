@@ -147,7 +147,8 @@ discovery. Inkfall doesn't bundle those components. The prebuilt CLI’s
 `--stdin` mode runs without loading the capture helper.
 
 The v0.1.1 ZIP checks the standalone tools first, then Xcode. For source
-builds, the [Makefile](../Makefile) links against the selected toolchain.
+builds, [Package.swift](../Package.swift) links the capture helper against
+the selected toolchain.
 The capture helper searches its framework directory first and the other
 toolchain’s standard location second. Those locations are
 `/Library/Developer/CommandLineTools/Library/PrivateFrameworks` and
@@ -211,7 +212,7 @@ renderer test. The menu and default CLI playback still wait for `ready`.
 | Symptom | What to check |
 | --- | --- |
 | Connect is unavailable | Open Skydive first. If several copies are running, choose the matching PID. In Terminal, use `pgrep -x Skydive` and `--pid PID`. |
-| The build can’t find LLDB | Check the [developer tools](#developer-tools). If you switched toolchains, quit Inkfall and run `make -B menu` followed by `./menu.sh --build`. |
+| The build can’t find LLDB | Check the [developer tools](#developer-tools). If you switched toolchains, quit Inkfall and rebuild with `./menu.sh --build` or the [Inkfall App scheme](../CONTRIBUTING.md#open-in-xcode). |
 | Connection fails after an update | Run the offline check above. If it passes, disconnect the menu and try `./run.sh --unsafe-live --dry-run` for diagnostics. Live capture still attaches in this mode. |
 | Listening ends before a reply | Reconnect and ask a question right away. Background messages count toward the 256-message startup limit, which can arrive before the two-minute deadline. An unsupported event format can also end capture. |
 | A voice stays silent | Check the selected voice with `say -v '?'` and try the [offline sample](adapters.md#try-a-line-without-skydive). A muted session waits for the next request. |

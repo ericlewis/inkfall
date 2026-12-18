@@ -2,10 +2,10 @@ import Foundation
 
 // A private menu-service pipe carries playback transitions. macOS say
 // runs in a child, so report that child's PID for output verification.
-enum PlaybackSignal {
+package enum PlaybackSignal {
     private static let enabled = ProcessInfo.processInfo.environment["INKFALL_PLAYBACK_EVENTS"] == "1"
 
-    static func set(_ active: Bool, child: pid_t? = nil) {
+    package static func set(_ active: Bool, child: pid_t? = nil) {
         guard enabled else { return }
         let started = child.map { "speaking:\($0)" } ?? "speaking"
         try? FileHandle.standardOutput.write(contentsOf: Data((active ? started + "\n" : "quiet\n").utf8))
@@ -13,32 +13,32 @@ enum PlaybackSignal {
 }
 
 // Bundled voices and data-only manifests use the same selection rules.
-struct SpeechEngine: Identifiable, Equatable {
-    struct Choice: Identifiable, Equatable, Codable {
-        let id: String
-        let name: String
+package struct SpeechEngine: Identifiable, Equatable {
+    package struct Choice: Identifiable, Equatable, Codable {
+        package let id: String
+        package let name: String
 
-        init(_ id: String, _ name: String) {
+        package init(_ id: String, _ name: String) {
             self.id = id
             self.name = name
         }
     }
 
-    let id: String
-    let name: String
-    let helper: String
-    var models: [Choice] = []
-    var voices: [Choice] = []
-    var speedRange: ClosedRange<Double>?
-    var supportsChunks = false
-    var requiresKey = false
-    var supportsBargeIn = true
-    var supportsDryRun = true
-    var options: [AdapterManifest.Option] = []
-    var directory: URL?
-    var revision: String?
+    package let id: String
+    package let name: String
+    package let helper: String
+    package var models: [Choice] = []
+    package var voices: [Choice] = []
+    package var speedRange: ClosedRange<Double>?
+    package var supportsChunks = false
+    package var requiresKey = false
+    package var supportsBargeIn = true
+    package var supportsDryRun = true
+    package var options: [AdapterManifest.Option] = []
+    package var directory: URL?
+    package var revision: String?
 
-    var manifest: AdapterManifest {
+    package var manifest: AdapterManifest {
         var features = [String]()
         if supportsBargeIn { features.append("barge-in") }
         if supportsDryRun { features.append("dry-run") }
@@ -48,16 +48,16 @@ struct SpeechEngine: Identifiable, Equatable {
                                features: features, options: options)
     }
 
-    func describe(voices: [Choice]? = nil) throws {
+    package func describe(voices: [Choice]? = nil) throws {
         var description = manifest
         if let voices { description.voices = voices }
         try FileHandle.standardOutput.write(contentsOf: JSONEncoder().encode(description) + [10])
     }
 
-    static let say = SpeechEngine(id: "say", name: "macOS", helper: "SaySpeaker", supportsChunks: true)
-    static let elevenLabs = SpeechEngine(id: "elevenlabs", name: "ElevenLabs",
+    package static let say = SpeechEngine(id: "say", name: "macOS", helper: "SaySpeaker", supportsChunks: true)
+    package static let elevenLabs = SpeechEngine(id: "elevenlabs", name: "ElevenLabs",
                                           helper: "ElevenLabsSpeaker", requiresKey: true)
-    static let voca = SpeechEngine(
+    package static let voca = SpeechEngine(
         id: "voca", name: "Voca", helper: "voca/speak",
         models: [Choice("tiny", "Tiny Voca"), Choice("micro", "Micro Voca")],
         // This order is the ONNX voice tensor index.
@@ -66,19 +66,19 @@ struct SpeechEngine: Identifiable, Equatable {
                  Choice("sf1", "Story · Female"), Choice("sm3", "Story · Male"),
                  Choice("pf4", "Promo · Female"), Choice("pm2", "Promo · Male")],
         speedRange: 0.8...1.5)
-    static let builtIns = [say, voca, elevenLabs]
+    package static let builtIns = [say, voca, elevenLabs]
 
-    static func named(_ id: String) -> Self? {
+    package static func named(_ id: String) -> Self? {
         builtIns.first { $0.id == id } ?? AdapterCatalog.installed(id)
     }
 
-    func available(in bin: URL) -> Bool {
+    package func available(in bin: URL) -> Bool {
         if directory != nil { return AdapterCatalog.installed(id) == self }
         return FileManager.default.isExecutableFile(atPath: bin.appendingPathComponent(helper).path)
     }
 
     // The first model and voice are the defaults for a catalog-backed engine.
-    func select(model: String? = nil, voice: String = "", speed: Double? = nil,
+    package func select(model: String? = nil, voice: String = "", speed: Double? = nil,
                 settings: [String: String] = [:], dryRun: Bool = false) -> SpeechSelection? {
         if dryRun && !supportsDryRun { return nil }
         if directory != nil, voices.isEmpty, !voice.isEmpty { return nil }
@@ -101,14 +101,16 @@ struct SpeechEngine: Identifiable, Equatable {
     }
 }
 
-struct SpeechSelection: Equatable {
-    let engine: SpeechEngine
-    let model: String?
-    let voice: String
-    let speed: Double?
-    var settings: [String: String] = [:]
+package struct SpeechSelection: Equatable {
+    package static let systemVoice = SpeechSelection(engine: .say, model: nil, voice: "", speed: nil)
 
-    var arguments: [String] {
+    package let engine: SpeechEngine
+    package let model: String?
+    package let voice: String
+    package let speed: Double?
+    package var settings: [String: String] = [:]
+
+    package var arguments: [String] {
         var args: [String] = []
         if let model { args += ["--model", model] }
         if !voice.isEmpty { args += ["--voice", voice] }

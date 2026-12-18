@@ -27,8 +27,9 @@ the download.
 
 ### Menu bar
 
-After building from source, quit Inkfall and run `./menu.sh` to include
-the engine. Under **Voice → Local Models**, pick **Tiny Voca** or
+After setup, quit Inkfall and run `./menu.sh` or rebuild the
+[Inkfall App scheme](../../CONTRIBUTING.md#open-in-xcode) in Xcode.
+Under **Voice → Local Models**, pick **Tiny Voca** or
 **Micro Voca**, then a voice. The **Speed** control appears for engines
 that support it. Inkfall remembers the model, voice and speed locally.
 Switching any of them replaces the player while keeping capture connected.
@@ -37,6 +38,10 @@ The app includes a copy of the models. Rebuild it after changing the local
 installation. A build without Voca still offers macOS and ElevenLabs.
 
 ### Command line
+
+Use `./run.sh` or the signed app’s bundled CLI for Voca. The standalone
+executable from `swift run inkfall` looks for helpers in SwiftPM’s build
+folder, separate from the player installed in `.build/voca/`.
 
 Try a synthetic voice with Skydive closed.
 

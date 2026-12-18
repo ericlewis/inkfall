@@ -1,4 +1,7 @@
 import Foundation
+#if SWIFT_PACKAGE
+import InkfallCore
+#endif
 
 struct Options {
     static let usage = """

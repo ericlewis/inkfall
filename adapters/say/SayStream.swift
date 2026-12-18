@@ -1,4 +1,7 @@
 import Foundation
+#if SWIFT_PACKAGE
+import InkfallCore
+#endif
 
 private struct SpeechEvent: Decodable {
     enum ID: Decodable, Hashable {

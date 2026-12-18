@@ -1,5 +1,17 @@
 # Inkfall release notes
 
+## Unreleased
+
+- [Open Package.swift in Xcode](CONTRIBUTING.md#open-in-xcode) and choose
+  **Inkfall App**. **⌘B** assembles and signs `.build/xcode/Inkfall.app`
+  with all five helpers. **⌘U** runs the voice and adapter tests offline.
+  Quit any other copy before using **⌘R** to launch the app.
+- Swift Package Manager builds the CLI, menu and helpers. The existing
+  `./run.sh` and `./menu.sh` commands still work with standalone Command
+  Line Tools. The Terminal build stays at `.build/Inkfall.app`.
+  `make test` runs the new `swift test` suite and the existing
+  process and playback checks.
+
 ## [v0.1.1](https://github.com/ericlewis/inkfall/releases/tag/v0.1.1) · December 18, 2026
 
 **Full Xcode is now optional.** The [Apple silicon ZIP](https://github.com/ericlewis/inkfall/releases/download/v0.1.1/Inkfall-v0.1.1-macOS-arm64.zip)

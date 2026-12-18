@@ -1,11 +1,11 @@
 import Foundation
 
-struct LocalVoice: Identifiable, Hashable {
-    let name: String
-    let locale: String
-    var id: String { name }
+package struct LocalVoice: Identifiable, Hashable {
+    package let name: String
+    package let locale: String
+    package var id: String { name }
 
-    static func installed() -> [LocalVoice] {
+    package static func installed() -> [LocalVoice] {
         let say = Process()
         say.executableURL = URL(fileURLWithPath: "/usr/bin/say")
         say.arguments = ["-v", "?"]
@@ -27,7 +27,7 @@ struct LocalVoice: Identifiable, Hashable {
         }
     }
 
-    static func parse(_ listing: String) -> [LocalVoice] {
+    package static func parse(_ listing: String) -> [LocalVoice] {
         // The locale before the sample marks the end of the full name accepted by say -v.
         let row = #/^\s*([^#]*?\S)\s+([a-zA-Z]{2,3}(?:[_-][a-zA-Z0-9]{2,8})+)\s*#/#
         var names = Set<String>()

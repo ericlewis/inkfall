@@ -1,5 +1,8 @@
 import Foundation
 import OSLog
+#if SWIFT_PACKAGE
+import InkfallCore
+#endif
 
 // A menu session owns one capture process. Settings travel on stdin and
 // acknowledgments on stdout. Only the selected renderer receives reply text.

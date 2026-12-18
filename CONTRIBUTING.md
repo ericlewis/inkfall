@@ -29,23 +29,79 @@ uses the selected toolchain’s LLDB framework and the
 [public C++ headers](vendor/lldb/README.md) included in this repository.
 The standard build and test suite run offline.
 
-Quit Inkfall before rebuilding the menu app.
+### Open in Xcode
+
+From a checkout containing [Package.swift](Package.swift), run
+`open -a Xcode Package.swift` or double-click the file. Xcode reads the
+package directly. There is no project generation step.
+
+1. Choose **Inkfall App** and **My Mac** in the toolbar. The first time
+   you open the package, Xcode may select **Inkfall-Package**.
+2. Press **⌘B** to build or **⌘U** to run the package tests. Neither
+   action launches the menu app or attaches to Skydive.
+3. Quit any running copy of Inkfall and press **⌘R** to launch the menu app.
+   The Xcode build shares your saved settings, including **Auto-connect**.
+   macOS may ask for Keychain access again.
+
+The **Inkfall App** scheme runs [menu.sh](menu.sh) after compilation. It
+assembles `.build/xcode/Inkfall.app` and applies an ad hoc signature. The
+generated **InkfallMenu** scheme skips packaging, so its executable lacks
+the app bundle it needs to run. The lowercase **inkfall** scheme is the CLI.
+
+If Xcode shows a single blue folder with no schemes or says Inkfall is
+already open as a Swift package, save your work, quit Xcode and reopen
+`Package.swift`. This resolved a folder conflict on Xcode 27.3.
+
+With Xcode selected, you can also run the package tests and verify the
+app signature from the repository root without launching Inkfall.
 
 ```sh
-xcode-select -p
-xcrun --show-sdk-version
-xcrun lldb --version
+xcodebuild -scheme "Inkfall App" -destination "platform=macOS,arch=arm64" test
+codesign --verify --deep --strict .build/xcode/Inkfall.app
+```
+
+### Build from Terminal
+
+SwiftPM builds the six executables and the shared `InkfallCore` module.
+The menu app launches the CLI, which starts the capture and speech helpers.
+Only `InkfallCapture` links LLDB. The watchdog runs in its own process.
+
+```sh
+swift build
+swift run inkfall --list-engines
+swift test
+```
+
+`swift test` runs the same voice selection, macOS voice name and adapter
+discovery tests as **⌘U**. `swift build` produces individual executables.
+The following commands build the release configuration and exercise the
+rest of the offline suite. Quit the local menu app before replacing it.
+
+```sh
 ./run.sh --help
 ./menu.sh --build
 make test
 ./adapters/cloud/test.sh
 ```
 
-The commands above leave Skydive alone. The [macOS workflow](.github/workflows/macos.yml)
-checks the app signature and runs the macOS and ElevenLabs adapters in
-dry-run mode. It runs on pull requests to `main` or by manual dispatch.
-The cloud test script uses `jq`, disposable adapter profiles and simulated
-network responses. It needs no accounts, Keychain access or provider keys.
+`./run.sh` stages the CLI and its helpers in `.build/`. For repeated
+runs, call `.build/inkfall` directly. `./menu.sh --build` signs
+`.build/Inkfall.app`. Omit `--build` to open it too. Use these launchers
+or **Inkfall App** for [Voca](adapters/voca/README.md#get-started).
+Raw SwiftPM executables live in a separate build folder from the optional
+models and their player.
+
+> [!NOTE]
+> `swift package clean` clears both local apps and the optional Voca
+> installation from `.build/`. Quit Inkfall first. After cleaning, rerun
+> `./adapters/voca/setup.sh` if you use Voca.
+
+`make test` includes `swift test` and the standalone tests that exercise
+child processes, simulated audio devices and the menu lifecycle. The cloud
+tests use `jq`, disposable adapter profiles and simulated network responses.
+They need no accounts, Keychain access or provider keys. The [macOS workflow](.github/workflows/macos.yml)
+also tests the Xcode scheme and verifies both app signatures on pull
+requests to `main` or by manual dispatch.
 
 To test a standalone tools build on a Mac that also has Xcode, use a fresh
 checkout and run `DEVELOPER_DIR=/Library/Developer/CommandLineTools ./menu.sh --build`.
@@ -56,17 +112,18 @@ how the resulting app finds LLDB.
 `make test` includes Voca stream and interruption tests without model
 downloads. After [installing Voca](adapters/voca/README.md#get-started),
 run `./adapters/voca/test.sh` for silent synthesis checks across all eight
-voices on both models. Run `./menu.sh --build` again to include those
-models in the signed app.
+voices on both models. Rebuild the app you use with `./menu.sh --build`
+or the **Inkfall App** scheme to bundle the models.
 
 ## Find the code
 
 | If you’re changing | Start here | Useful test |
 | --- | --- | --- |
+| Voice names and engine options | [System voices](shared/LocalVoice.swift) and [voice selection](shared/SpeechEngine.swift) | [Swift package tests](tests/PackageTests) |
 | Restoring voices, fallback and notifications | [MenuModel](menu/MenuModel.swift) and [alerts](menu/MenuAlerts.swift) | [Menu lifecycle](tests/MenuTests.swift) |
 | Menu bar and auto-connect | [Menu](menu/InkfallMenu.swift) and [workspace monitor](menu/SkydiveMonitor.swift) | [Layout and lifecycle](tests/MenuTests.swift) and [launch detection](tests/MonitorTests.swift) |
 | CLI flags and the private service | [Options](cmd/inkfall/Options.swift) and [Session](cmd/inkfall/Session.swift) | [Launcher and service](tests/LauncherTests.swift) |
-| Drop-in discovery and selection | [Catalog](shared/AdapterCatalog.swift) and [engine options](shared/SpeechEngine.swift) | [Manifest validation](tests/AdapterTests.swift) and [menu refresh](tests/MenuTests.swift) |
+| Drop-in discovery and selection | [Catalog](shared/AdapterCatalog.swift) and [engine options](shared/SpeechEngine.swift) | [Manifest validation](tests/PackageTests/AdapterTests.swift) and [menu refresh](tests/MenuTests.swift) |
 | Signature checks and automatic discovery | [Verification](capture/Verification.swift) and [discovery](capture/Discovery.swift) | [Identity and discovery](tests/DiscoveryTests.swift) |
 | Capture and validated events | [Debugger](capture/Debugger.swift) and [validator](capture/Events.swift) | [Debugger fixtures](tests/DebuggerTests.swift) and [events](tests/EventTests.swift) |
 | Voice barge-in | [Headphones](cmd/inkfall/HeadphoneOutput.swift), [orb meter](capture/OrbMeter.swift) and [service](cmd/inkfall/Session.swift) | [Route checks](tests/HeadphoneTests.swift), [offline replay](experiments/voice-meter/README.md), [service tests](tests/LauncherTests.swift) and `make test-debugger` |

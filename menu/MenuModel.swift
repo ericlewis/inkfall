@@ -1,5 +1,8 @@
 import Combine
 import Foundation
+#if SWIFT_PACKAGE
+import InkfallCore
+#endif
 
 @MainActor
 final class MenuModel: ObservableObject {
@@ -141,8 +144,7 @@ final class MenuModel: ObservableObject {
     }
 
     private static func macVoice(_ name: String) -> SpeechSelection {
-        SpeechEngine.say.select(voice: name)
-            ?? SpeechSelection(engine: .say, model: nil, voice: "", speed: nil)
+        SpeechEngine.say.select(voice: name) ?? .systemVoice
     }
 
     func setAlertsEnabled(_ enabled: Bool) async {

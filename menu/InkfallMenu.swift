@@ -1,4 +1,7 @@
 import SwiftUI
+#if SWIFT_PACKAGE
+import InkfallCore
+#endif
 
 // Select SwiftUI's State property wrapper. The standalone macOS 27 SDK
 // also declares a State macro but doesn't ship its compiler plug-in.

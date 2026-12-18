@@ -1,8 +1,9 @@
 import Foundation
+import InkfallCore
+import Testing
 
-@main
-enum AdapterTests {
-    static func main() throws {
+struct AdapterTests {
+    @Test func validateManifestAndDetectReplacement() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let dir = root.appendingPathComponent("sample")
@@ -17,44 +18,44 @@ enum AdapterTests {
         }
 
         let missing = try detected(minimal)
-        precondition(missing.isEmpty)
+        #expect(missing.isEmpty)
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: binary)
-        precondition(AdapterCatalog.discover(in: root).isEmpty)
+        #expect(AdapterCatalog.discover(in: root).isEmpty)
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
-        let engine = AdapterCatalog.discover(in: root).first!
-        precondition(engine.id == "sample" && engine.select()?.arguments == [])
-        precondition(engine.select(dryRun: true) == nil && engine.select(voice: "x") == nil)
-        precondition(engine.select(settings: ["unknown": "yes"]) == nil)
-        precondition(SpeechEngine.builtIns.allSatisfy { $0.revision == nil })
-        precondition(engine.revision?.count == 64 && AdapterCatalog.installed("sample", in: root) == engine)
+        let engine = try #require(AdapterCatalog.discover(in: root).first)
+        #expect(engine.id == "sample" && engine.select()?.arguments == [])
+        #expect(engine.select(dryRun: true) == nil && engine.select(voice: "x") == nil)
+        #expect(engine.select(settings: ["unknown": "yes"]) == nil)
+        #expect(SpeechEngine.builtIns.allSatisfy { $0.revision == nil })
+        #expect(engine.revision?.count == 64 && AdapterCatalog.installed("sample", in: root) == engine)
 
         // The exact manifest bytes count even when both parse identically.
-        let reformatted = try detected(minimal + "\n").first!
-        precondition(reformatted.manifest == engine.manifest && reformatted.revision != engine.revision)
+        let reformatted = try #require(try detected(minimal + "\n").first)
+        #expect(reformatted.manifest == engine.manifest && reformatted.revision != engine.revision)
         let restored = try detected(minimal)
-        precondition(restored == [engine])
+        #expect(restored == [engine])
 
         // Move the whole directory to keep the helper's inode and timestamps intact.
         let alternate = root.appendingPathComponent(".alternate")
         let moved = alternate.appendingPathComponent("sample")
         try fm.createDirectory(at: alternate, withIntermediateDirectories: false)
         try fm.moveItem(at: dir, to: moved)
-        let elsewhere = AdapterCatalog.installed("sample", in: alternate)!
-        precondition(elsewhere.revision != engine.revision)
+        let elsewhere = try #require(AdapterCatalog.installed("sample", in: alternate))
+        #expect(elsewhere.revision != engine.revision)
         try fm.moveItem(at: moved, to: dir)
-        precondition(AdapterCatalog.installed("sample", in: root) == engine)
+        #expect(AdapterCatalog.installed("sample", in: root) == engine)
 
         // The entry point can change without any change to its name or manifest.
         let replacement = Data("#!/bin/sh\nexit 1\n".utf8)
         try replacement.write(to: binary, options: .atomic)
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
-        let replaced = AdapterCatalog.installed("sample", in: root)!
-        precondition(replaced != engine && replaced.manifest == engine.manifest)
+        let replaced = try #require(AdapterCatalog.installed("sample", in: root))
+        #expect(replaced != engine && replaced.manifest == engine.manifest)
         let file = try FileHandle(forWritingTo: binary)
         try file.write(contentsOf: Data("#!/bin/sh\nexit 2\n".utf8))
         try file.close()
-        let edited = AdapterCatalog.installed("sample", in: root)!
-        precondition(edited.revision != replaced.revision)
+        let edited = try #require(AdapterCatalog.installed("sample", in: root))
+        #expect(edited.revision != replaced.revision)
 
         let broken = [
             #"{"version":1,"id":"sample","name":"X","command":"other"}"#,
@@ -71,7 +72,7 @@ enum AdapterTests {
         ]
         for input in broken {
             let result = try detected(input)
-            precondition(result.isEmpty)
+            #expect(result.isEmpty)
         }
         for id in ["none", "elevenlabs", "say", "voca"] {
             let reserved = root.appendingPathComponent(id)
@@ -79,19 +80,18 @@ enum AdapterTests {
             try fm.copyItem(at: binary, to: reserved.appendingPathComponent("speak"))
             let json = minimal.replacingOccurrences(of: "sample", with: id)
             try Data(json.utf8).write(to: reserved.appendingPathComponent("adapter.json"))
-            precondition(AdapterCatalog.installed(id, in: root) == nil)
+            #expect(AdapterCatalog.installed(id, in: root) == nil)
         }
-        precondition(AdapterCatalog.installed("../sample", in: root) == nil)
+        #expect(AdapterCatalog.installed("../sample", in: root) == nil)
         let other = root.appendingPathComponent(".hidden")
         try fm.moveItem(at: binary, to: other)
         try fm.createSymbolicLink(at: binary, withDestinationURL: other)
         let link = try detected(minimal)
-        precondition(link.isEmpty)
+        #expect(link.isEmpty)
         try fm.removeItem(at: binary)
         try fm.moveItem(at: other, to: binary)
         try fm.moveItem(at: manifest, to: other)
         try fm.createSymbolicLink(at: manifest, withDestinationURL: other)
-        precondition(AdapterCatalog.discover(in: root).isEmpty)
-        print("Adapter manifest and discovery tests passed")
+        #expect(AdapterCatalog.discover(in: root).isEmpty)
     }
 }

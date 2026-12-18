@@ -21,6 +21,11 @@ jobs:
           ./run.sh --help
           ./menu.sh --build
           /usr/bin/codesign --verify --deep --strict .build/Inkfall.app
+      - name: Test the Xcode package scheme
+        run: |
+          xcodebuild -quiet -scheme "Inkfall App" -destination "platform=macOS,arch=arm64" test
+          /usr/bin/codesign --verify --deep --strict .build/xcode/Inkfall.app
+          .build/xcode/Inkfall.app/Contents/Helpers/inkfall --help
       - name: Exercise the bundled adapters without audio or API calls
         run: |
           for voice in say elevenlabs; do

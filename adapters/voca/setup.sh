@@ -50,7 +50,7 @@ unzip -q data/g2p.npz -d g2p
 
 target=arm64-apple-macosx14.0
 xcrun clang++ -std=c++17 -target "$target" -O2 -I ort/include -c "$src/Voca.cpp" -o Voca.o
-xcrun swiftc -parse-as-library -swift-version 5 -target "$target" -O \
+xcrun swiftc -parse-as-library -package-name Inkfall -swift-version 5 -target "$target" -O \
     -import-objc-header "$src/Voca.h" "$src/VocaSpeaker.swift" "$src/VocaStream.swift" \
     "$src/../../shared/SpeechEngine.swift" "$src/../../shared/AdapterCatalog.swift" \
     "$src/../elevenlabs/PCMPlayer.swift" Voca.o -L ort/lib -lonnxruntime -lc++ \

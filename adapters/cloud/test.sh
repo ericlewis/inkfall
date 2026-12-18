@@ -8,7 +8,7 @@ trap 'rm -r -- "$temp"' EXIT
 export INKFALL_ADAPTER_DIR="$temp/Adapter Fixtures"
 ulimit -c 0
 
-compiler=(/usr/bin/xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 -warnings-as-errors)
+compiler=(/usr/bin/xcrun swiftc -parse-as-library -package-name Inkfall -swift-version 5 -target arm64-apple-macosx14.0 -warnings-as-errors)
 shared=(shared/SpeechEngine.swift shared/AdapterCatalog.swift)
 "${compiler[@]}" "${shared[@]}" adapters/say/SayStream.swift \
     adapters/cloud/{SpeechProfile,SpeechRequest,Credential,Catalog,Transport,Playback}.swift \
@@ -16,7 +16,7 @@ shared=(shared/SpeechEngine.swift shared/AdapterCatalog.swift)
 "$temp/unit"
 "${compiler[@]}" "${shared[@]}" adapters/say/SayStream.swift adapters/elevenlabs/PCMPlayer.swift \
     adapters/cloud/*.swift -o "$temp/InkfallCloud"
-"${compiler[@]}" "${shared[@]}" menu/LocalVoice.swift cmd/inkfall/*.swift -o "$temp/inkfall"
+"${compiler[@]}" "${shared[@]}" shared/LocalVoice.swift cmd/inkfall/*.swift -o "$temp/inkfall"
 
 cli="$temp/inkfall"
 cloud="$temp/InkfallCloud"

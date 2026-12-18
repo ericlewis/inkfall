@@ -9,7 +9,7 @@ fi
 mkdir -p .build
 stage=$(mktemp -d .build/cloud-build.XXXXXX)
 trap 'rm -r -- "$stage"' EXIT
-/usr/bin/xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 \
+/usr/bin/xcrun swiftc -parse-as-library -package-name Inkfall -swift-version 5 -target arm64-apple-macosx14.0 \
   -warnings-as-errors -O shared/{SpeechEngine,AdapterCatalog}.swift \
   adapters/say/SayStream.swift adapters/elevenlabs/PCMPlayer.swift \
   adapters/cloud/*.swift -o "$stage/InkfallCloud"
