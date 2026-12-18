@@ -12,12 +12,13 @@
 
 <p align="center">
   <a href="#quick-start"><img src="https://img.shields.io/badge/macOS-Apple%20silicon-353a44" alt="macOS on Apple silicon"></a>
-  <a href="#quick-start"><img src="https://img.shields.io/badge/build-Xcode%2027-353a44" alt="Build with Xcode 27"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/build-Command%20Line%20Tools%2027-353a44" alt="Build with Apple Command Line Tools 27"></a>
   <a href="RELEASE_NOTES.md"><img src="https://img.shields.io/badge/status-experimental-c74214" alt="Experimental"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-353a44" alt="MIT license"></a>
 </p>
 
 <p align="center">
+  <a href="https://github.com/ericlewis/inkfall/releases/tag/v0.1.1">Download v0.1.1</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#menu-bar">Menu bar</a> ·
   <a href="#command-line">Command line</a> ·
@@ -57,15 +58,41 @@ into a caption window or a file.
 
 ## Quick start
 
-Build from source on an **Apple silicon Mac** with **[Xcode 27](https://developer.apple.com/xcode/system-requirements)**
-selected in `xcode-select`. Building the menu app requires macOS 26.6
-or later to run Xcode 27. Live replies require access to Skydive.
+Use an **Apple silicon Mac** with access to [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac).
+**Full Xcode is optional in v0.1.1.** For live capture, install Apple’s
+[Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
+once with `xcode-select --install` if you don’t already have them or Xcode.
+We tested Command Line Tools 27.2 and Xcode 27.3.
+
+### Download the app
+
+[Download Inkfall v0.1.1 for Apple silicon](https://github.com/ericlewis/inkfall/releases/download/v0.1.1/Inkfall-v0.1.1-macOS-arm64.zip).
+The ZIP includes the CLI, both Voca models and eight local voices.
+The [release page](https://github.com/ericlewis/inkfall/releases/tag/v0.1.1)
+includes a SHA-256 checksum.
+
+Unzip the download, quit any previous copy and move `Inkfall.app` to
+Applications. Open Inkfall, then [connect to Skydive](#connect-to-skydive).
+
+The app is ad hoc signed and has no Apple notarization.
+[macOS may block a downloaded copy](https://support.apple.com/en-us/102445).
+You can also build from source.
+
+### Build from source
+
+Use the macOS 27 SDK from Command Line Tools or Xcode. Quit Inkfall
+before rebuilding an existing checkout.
 
 ```sh
-git clone https://github.com/ericlewis/inkfall.git
+git clone --branch v0.1.1 --depth 1 https://github.com/ericlewis/inkfall.git
 cd inkfall
 ./menu.sh
 ```
+
+The source build includes macOS speech and ElevenLabs. [Voca](#voca)
+is an optional setup step. Reopen a local build with `open .build/Inkfall.app`.
+
+### Connect to Skydive
 
 > [!WARNING]
 > Live capture is experimental. LLDB briefly pauses Skydive to copy each
@@ -77,8 +104,7 @@ cd inkfall
    below. Inkfall uses your Mac’s default voice.
 3. Click **Disconnect** to stop capture. **Quit Inkfall** closes the app.
 
-Inkfall opens disconnected on first launch. To open it again without
-rebuilding, run `open .build/Inkfall.app`. You can also
+Inkfall opens disconnected on first launch. You can also
 [run entirely from Terminal](#command-line).
 
 ### Try it
@@ -158,7 +184,7 @@ voices and options it advertises. Only select players you trust.
 | Engine | What streams | Where speech runs | What you need |
 | --- | --- | --- | --- |
 | [macOS `say`](adapters/say/SayStream.swift) | Whole lines by default. In `--mode stream`, verified fragments can play as sentences. | On your Mac | An installed voice. No API charges. |
-| [Tiny Voca and Micro Voca](#voca) | Sentence chunks from completed English lines | On your Mac | One-time model download. No API key. |
+| [Tiny Voca and Micro Voca](#voca) | Sentence chunks from completed English lines | On your Mac | Included in the release ZIP. One-time setup for source builds. No API key. |
 | [ElevenLabs](#elevenlabs) | Audio as it arrives for each completed line | ElevenLabs synthesizes speech and your Mac plays it | API key. Pick a voice in the menu or supply its ID in the CLI. Charges may apply. |
 | [Cloud adapters](#cloud-adapters) | Whole lines or verified sentence chunks. PCM streams, MP3 and WAV buffer before playback. | OpenAI, OpenRouter or Hugging Face Inference Providers | Optional install and a provider key. Charges may apply. |
 | [Drop-in adapter](docs/adapters.md#install-a-drop-in-adapter) | JSON Lines with reply text and request events | Depends on the adapter | A trusted `speak` executable and `adapter.json` |
@@ -174,9 +200,9 @@ sentence after you hear it.
 ### Voca
 
 [Voca](adapters/voca/README.md) adds eight English voices and two local
-models. Run setup once to download and verify the models and their
-dependencies. The CLI can use them immediately. For the menu app, quit
-Inkfall before rebuilding.
+models. If you downloaded the app, go straight to **Voice → Local Models**.
+For a source build, quit Inkfall and run setup once to download and verify
+the models and their dependencies.
 
 ```sh
 ./adapters/voca/setup.sh
@@ -251,10 +277,16 @@ Reopen the menu to find installed profiles under **Voice → Drop-in Adapters**.
 
 ## Command line
 
-Disconnect the menu app before starting a live CLI session. From the
-repository root, run one of the commands below. `run.sh` builds the Swift CLI
-on first use and after source changes. You can also run `.build/inkfall`
-directly. Press **Ctrl-C** to stop.
+Disconnect the menu app before starting a live CLI session. If you installed
+the release ZIP in Applications, run the bundled CLI directly.
+
+```sh
+/Applications/Inkfall.app/Contents/Helpers/inkfall --list-engines
+```
+
+Use that path in place of `./run.sh` in the examples below. From a checkout,
+`./run.sh` builds the CLI on first use and after source changes. Press
+**Ctrl-C** to stop.
 
 ```sh
 # Check the installed build without starting or attaching to Skydive

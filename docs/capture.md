@@ -43,7 +43,7 @@ number alone tells you very little about compatibility.
 1. **Before attachment**, [verification](../capture/Verification.swift) checks the
    Developer ID signatures, OpenAI team ID and identifiers of Skydive and
    LiveKitWebRTC. [Discovery](../capture/Discovery.swift) inspects the arm64 code
-   and Objective-C metadata using Xcode’s `dyld_info`. Inkfall requires
+   and Objective-C metadata using `xcrun dyld_info`. Inkfall requires
    one matching receive call and one matching dispatch site in
    `-[LKRTCDataBuffer data]`. It checks that the selected process maps
    those same files. Any failure here prevents attachment.
@@ -83,8 +83,8 @@ second, the watchdog terminates the helper. It never signals Skydive.
 
 The [Swift CLI](../cmd/inkfall/Main.swift) launches a separate Swift helper.
 It calls LLDB’s public SB API directly through Swift C++ interoperability.
-The [headers](../vendor/lldb/README.md) are build inputs. Xcode supplies
-the LLDB framework, which loads its own Python runtime. Inkfall ships no
+The [headers](../vendor/lldb/README.md) are build inputs. Apple’s developer
+tools supply the LLDB framework, which loads its own Python runtime. Inkfall ships no
 Python scripts and needs no separate Python installation.
 
 In terminal mode, an anonymous pipe connects the capture helper
@@ -137,6 +137,26 @@ If the selected player fails, the service can start a fallback macOS
 voice on the existing capture connection. It drops pending audio and
 never forwards the cloud key to the fallback. This does not retry a
 failed capture or bypass any attachment checks.
+
+## Developer tools
+
+Install Apple’s [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
+with `xcode-select --install` or use full Xcode. Live capture needs
+`LLDB.framework`, its matching `debugserver`, and `dyld_info` for offline
+discovery. Inkfall doesn't bundle those components. The prebuilt CLI’s
+`--stdin` mode runs without loading the capture helper.
+
+The v0.1.1 ZIP checks the standalone tools first, then Xcode. For source
+builds, the [Makefile](../Makefile) links against the selected toolchain.
+The capture helper searches its framework directory first and the other
+toolchain’s standard location second. Those locations are
+`/Library/Developer/CommandLineTools/Library/PrivateFrameworks` and
+`/Applications/Xcode.app/Contents/SharedFrameworks`. A build made with
+a custom Xcode location uses that location for its Xcode path.
+
+Check `xcode-select -p`, `xcrun --find dyld_info` and `xcrun lldb --version`
+if capture fails to start. The original v0.1.0 release predates the second
+search path.
 
 ## Measure early sentences
 
@@ -191,7 +211,7 @@ renderer test. The menu and default CLI playback still wait for `ready`.
 | Symptom | What to check |
 | --- | --- |
 | Connect is unavailable | Open Skydive first. If several copies are running, choose the matching PID. In Terminal, use `pgrep -x Skydive` and `--pid PID`. |
-| The build can’t find LLDB | Check `xcode-select -p` and select full Xcode. If you moved Xcode, rebuild with `make -B all` and then run `./menu.sh --build`. |
+| The build can’t find LLDB | Check the [developer tools](#developer-tools). If you switched toolchains, quit Inkfall and run `make -B menu` followed by `./menu.sh --build`. |
 | Connection fails after an update | Run the offline check above. If it passes, disconnect the menu and try `./run.sh --unsafe-live --dry-run` for diagnostics. Live capture still attaches in this mode. |
 | Listening ends before a reply | Reconnect and ask a question right away. Background messages count toward the 256-message startup limit, which can arrive before the two-minute deadline. An unsupported event format can also end capture. |
 | A voice stays silent | Check the selected voice with `say -v '?'` and try the [offline sample](adapters.md#try-a-line-without-skydive). A muted session waits for the next request. |
@@ -216,7 +236,7 @@ in process arguments, so use only non-sensitive test text.
 
 ## Verification
 
-Run from the repository root with full Xcode selected. Start with the
+Run from the repository root with Command Line Tools or Xcode selected. Start with the
 [offline build and unit tests](../CONTRIBUTING.md#build-and-test).
 
 ```sh

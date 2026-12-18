@@ -8,8 +8,10 @@ This directory contains the unmodified header dependencies of
 Their blob IDs were checked against that revision. See [LICENSE.TXT](LICENSE.TXT)
 for the LLVM license and exceptions.
 
-These headers are build inputs only. The capture helper links against the
-selected Xcode’s LLDB.framework. A new toolchain may require an updated
+These headers are build inputs only. The capture helper links against
+LLDB.framework from [Command Line Tools or Xcode](../../docs/capture.md#developer-tools).
+The same headers passed fixture checks with Command Line Tools 27.2 and
+Xcode 27.3. A new toolchain may require an updated
 header set. To refresh, check out the corresponding llvm-project revision,
 use `xcrun clang++ -std=c++17 -I /path/to/lldb/include -x c++ -MM capture/LLDB.h`
 to list the dependencies, and preserve their paths under `include/`. Check the

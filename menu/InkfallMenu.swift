@@ -1,10 +1,14 @@
 import SwiftUI
 
+// Select SwiftUI's State property wrapper. The standalone macOS 27 SDK
+// also declares a State macro but doesn't ship its compiler plug-in.
+typealias ViewState<Value> = SwiftUI.State<Value>
+
 struct InkfallMenu: View {
     @ObservedObject var model: MenuModel
     @ObservedObject private var preview: ElevenLabsPreview
-    @State private var editCloud = false
-    @State private var folderError = false
+    @ViewState private var editCloud = false
+    @ViewState private var folderError = false
 
     init(model: MenuModel) {
         self.model = model

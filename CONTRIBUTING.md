@@ -11,7 +11,7 @@ Check [troubleshooting](docs/capture.md#troubleshooting) and
 [existing issues](https://github.com/ericlewis/inkfall/issues) first.
 For a new issue, include the following.
 
-- Your macOS and Xcode versions, Skydive build, and Inkfall commit.
+- Your macOS and developer tools versions, Skydive build, and Inkfall commit.
 - How you started Inkfall, the selected voice engine, and whether
   **Barge-in** was on.
 - The smallest sequence of events that reproduces the issue. Include
@@ -22,16 +22,19 @@ For a new issue, include the following.
 
 ## Build and test
 
-Use an Apple silicon Mac with [Xcode 27](https://developer.apple.com/xcode/system-requirements).
-The ElevenLabs player uses the macOS 27 SDK. The deployment target is
-macOS 14. The Swift capture helper uses Xcode’s LLDB framework and the
+Use an Apple silicon Mac with Apple’s [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
+or [Xcode](https://developer.apple.com/xcode/system-requirements) and the
+macOS 27 SDK. The deployment target is macOS 14. The Swift capture helper
+uses the selected toolchain’s LLDB framework and the
 [public C++ headers](vendor/lldb/README.md) included in this repository.
 The standard build and test suite run offline.
 
 Quit Inkfall before rebuilding the menu app.
 
 ```sh
-xcodebuild -version
+xcode-select -p
+xcrun --show-sdk-version
+xcrun lldb --version
 ./run.sh --help
 ./menu.sh --build
 make test
@@ -43,6 +46,12 @@ checks the app signature and runs the macOS and ElevenLabs adapters in
 dry-run mode. It runs on pull requests to `main` or by manual dispatch.
 The cloud test script uses `jq`, disposable adapter profiles and simulated
 network responses. It needs no accounts, Keychain access or provider keys.
+
+To test a standalone tools build on a Mac that also has Xcode, use a fresh
+checkout and run `DEVELOPER_DIR=/Library/Developer/CommandLineTools ./menu.sh --build`.
+Use the same prefix with `make test`. This leaves your system selection
+unchanged. The [capture guide](docs/capture.md#developer-tools) explains
+how the resulting app finds LLDB.
 
 `make test` includes Voca stream and interruption tests without model
 downloads. After [installing Voca](adapters/voca/README.md#get-started),

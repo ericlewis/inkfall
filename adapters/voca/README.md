@@ -10,7 +10,11 @@ and the npm registry. Your replies stay on your Mac.
 
 ## Get started
 
-Run these commands from the Inkfall checkout on an Apple silicon Mac with Xcode.
+The [v0.1.1 release ZIP](https://github.com/ericlewis/inkfall/releases/tag/v0.1.1)
+includes both models. Open **Voice → Local Models** to start using them.
+
+For a source build, run these commands from the Inkfall checkout with the
+[standard build tools](../../README.md#quick-start).
 Setup downloads both models and their dependencies, checks the files against
 [SHA256SUMS](SHA256SUMS), builds the adapter, and runs a silent synthesis check.
 The installation uses about 86 MiB in `.build/voca/`. Ordinary builds skip
@@ -23,8 +27,8 @@ the download.
 
 ### Menu bar
 
-Quit Inkfall and run `./menu.sh` to build and open a signed copy with the
-installed engine. Under **Voice → Local Models**, pick **Tiny Voca** or
+After building from source, quit Inkfall and run `./menu.sh` to include
+the engine. Under **Voice → Local Models**, pick **Tiny Voca** or
 **Micro Voca**, then a voice. The **Speed** control appears for engines
 that support it. Inkfall remembers the model, voice and speed locally.
 Switching any of them replaces the player while keeping capture connected.

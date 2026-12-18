@@ -1,7 +1,33 @@
-# Inkfall · Experimental release candidate
+# Inkfall release notes
 
-**Unreleased.** [Build from source](README.md#quick-start) to try the menu
-app or CLI. Inkfall is available under the [MIT license](LICENSE).
+## [v0.1.1](https://github.com/ericlewis/inkfall/releases/tag/v0.1.1) · December 18, 2026
+
+**Full Xcode is now optional.** The [Apple silicon ZIP](https://github.com/ericlewis/inkfall/releases/download/v0.1.1/Inkfall-v0.1.1-macOS-arm64.zip)
+includes the menu app, CLI, Tiny Voca and Micro Voca. For live capture,
+use Apple’s standalone [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
+or full Xcode. To upgrade from v0.1.0, quit Inkfall and replace the app.
+Installing the tools alone does not change v0.1.0’s search path.
+
+- The capture helper searches [both LLDB locations](docs/capture.md#developer-tools).
+  Inkfall ships no copy of Apple’s debugger.
+- The menu uses SwiftUI’s state property wrapper so it builds without the
+  compiler plug-in missing from the standalone tools. Discovery tests
+  check helper startup, both search paths and `dyld_info` availability.
+- We built the app and CLI using Command Line Tools 27.2 with access to
+  Xcode blocked. All 16 Swift suites and 23 debugger cases passed.
+  The release helper also passed offline discovery with only Xcode 27.3
+  accessible. These tests ran on one Apple silicon Mac using disposable
+  debugger targets. Live capture on a Mac with only Command Line Tools
+  installed remains unverified.
+
+The ZIP is ad hoc signed and unnotarized. See [installation](README.md#quick-start)
+and [known limits](#release-limits) before connecting.
+
+## [v0.1.0](https://github.com/ericlewis/inkfall/releases/tag/v0.1.0) · December 18, 2026
+
+The first experimental release includes a menu app and CLI for Apple
+silicon. Its prebuilt capture helper requires Xcode at
+`/Applications/Xcode.app`. Inkfall is available under the [MIT license](LICENSE).
 
 ## What it does
 
@@ -41,9 +67,9 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
   Discovery never launches a third-party player.
 - Adds a SwiftUI menu bar app with local voice selection, optional
   ElevenLabs playback, a barge-in switch, and **Stop Speaking**. Build it
-  with `./menu.sh` on Apple silicon with Xcode 27. The deployment target
-  is macOS 14. Building from source requires a Mac that can run
+  from the tagged source with `./menu.sh` and
   [Xcode 27](https://developer.apple.com/xcode/system-requirements).
+  The deployment target is macOS 14.
 - Restores the last menu player, voice, model, speed, options and streaming
   mode. Auto-connect stays opt-in. For ElevenLabs, Inkfall waits for the
   saved Keychain credential before starting capture. Changed or missing

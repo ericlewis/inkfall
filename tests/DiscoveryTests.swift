@@ -1,5 +1,20 @@
-// Offline discovery checks. No LLDB import, target, or running Skydive required.
+// Offline discovery and helper startup checks. No target or running Skydive required.
 import Foundation
+
+private func checkToolchain() throws {
+    let helper = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("InkfallCapture")
+    _ = try discoveryOutput(["/usr/bin/xcrun", "--find", "dyld_info"], checking: "dyld_info availability")
+    _ = try discoveryOutput([helper.path, "--help"], checking: "capture helper startup")
+    let loadCommands = try discoveryOutput(["/usr/bin/xcrun", "otool", "-l", helper.path],
+                                           checking: "capture helper runtime paths")
+    let paths = String(decoding: loadCommands, as: UTF8.self).split(separator: "\n")
+        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.hasPrefix("path ") }
+    precondition(paths.contains { $0.contains("/Contents/SharedFrameworks (offset ") ||
+                                  $0.contains("/Contents/Developer/../SharedFrameworks (offset ") },
+                 "missing Xcode LLDB search path")
+    precondition(paths.contains { $0.hasPrefix("path /Library/Developer/CommandLineTools/Library/PrivateFrameworks (offset ") },
+                 "missing Command Line Tools LLDB search path")
+}
 
 private func rejects(_ message: String = "", _ check: () throws -> Void) {
     do {
@@ -311,6 +326,7 @@ private func checkVerification() throws {
 @main
 struct DiscoveryTests {
     static func main() throws {
+        try checkToolchain()
         try checkImages()
         try checkMeter()
         try checkVerification()

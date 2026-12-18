@@ -1,9 +1,22 @@
-# Xcode provides the compiler, SDK and debugger. No network fetch during builds.
+# Apple Command Line Tools or Xcode provide the compiler, SDK and debugger.
 unexport ELEVENLABS_API_KEY
 SWIFTC = /usr/bin/xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0
 BUILD = .build
-XCODE := $(shell /usr/bin/xcode-select -p)/../SharedFrameworks
-LLDB_FLAGS = -cxx-interoperability-mode=default -Xcc -std=c++17 -I capture -I vendor/lldb/include -F "$(XCODE)" -framework LLDB -Xlinker -rpath -Xlinker "$(XCODE)"
+# Link against the selected developer tools. Keep both runtime locations
+# so a prebuilt helper can run with either installation.
+DEV_ROOT := $(shell /usr/bin/xcode-select -p)
+CLT_ROOT := /Library/Developer/CommandLineTools
+CLT_FRAMEWORKS := $(CLT_ROOT)/Library/PrivateFrameworks
+ifeq ($(DEV_ROOT),$(CLT_ROOT))
+LLDB_DIR := $(CLT_FRAMEWORKS)
+LLDB_ALTERNATE := /Applications/Xcode.app/Contents/SharedFrameworks
+else
+LLDB_DIR := $(DEV_ROOT)/../SharedFrameworks
+LLDB_ALTERNATE := $(CLT_FRAMEWORKS)
+endif
+LLDB_FLAGS = -cxx-interoperability-mode=default -Xcc -std=c++17 -I capture -I vendor/lldb/include \
+	-F "$(LLDB_DIR)" -framework LLDB -Xlinker -rpath -Xlinker "$(LLDB_DIR)" \
+	-Xlinker -rpath -Xlinker "$(LLDB_ALTERNATE)"
 LLDB_HEADERS = capture/LLDB.h capture/module.modulemap $(wildcard vendor/lldb/include/lldb/*.h vendor/lldb/include/lldb/API/*.h)
 CAPTURE = $(wildcard capture/*.swift)
 ENGINES = shared/SpeechEngine.swift shared/AdapterCatalog.swift
@@ -58,7 +71,7 @@ $(BUILD)/MockVoiceService: cmd/inkfall/Main.swift cmd/inkfall/Options.swift cmd/
   cmd/inkfall/PlaybackRoute.swift tests/mock_headphones.swift menu/LocalVoice.swift $(ENGINES) Makefile
 	$(call compile,-warnings-as-errors)
 $(BUILD)/LauncherTests: $(ENGINES) $(BUILD)/MockVoiceService
-$(BUILD)/DiscoveryTests: capture/Discovery.swift capture/Verification.swift capture/VoiceWindow.swift
+$(BUILD)/DiscoveryTests: capture/Discovery.swift capture/Verification.swift capture/VoiceWindow.swift $(BUILD)/InkfallCapture
 $(BUILD)/EventTests $(BUILD)/SentenceStudyTests: capture/Events.swift capture/Trace.swift capture/SentenceStudy.swift
 $(BUILD)/SayTests: adapters/say/SayStream.swift $(ENGINES)
 $(BUILD)/PCMPlayerTests: adapters/elevenlabs/PCMPlayer.swift

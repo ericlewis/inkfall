@@ -4,17 +4,17 @@ struct ElevenLabsPicker: View {
     @ObservedObject var model: MenuModel
     @ObservedObject var preview: ElevenLabsPreview
     let close: () -> Void
-    @State private var key = ""
-    @State private var saved = false
-    @State private var listKey: String?
-    @State private var confirmRemoval = false
-    @State private var query = ""
-    @State private var manual = false
-    @State private var manualID = ""
-    @State private var selected: ElevenLabsVoice?
-    @State private var voices: [ElevenLabsVoice] = []
-    @State private var load: Task<Void, Never>?
-    @State private var message: String?
+    @ViewState private var key = ""
+    @ViewState private var saved = false
+    @ViewState private var listKey: String?
+    @ViewState private var confirmRemoval = false
+    @ViewState private var query = ""
+    @ViewState private var manual = false
+    @ViewState private var manualID = ""
+    @ViewState private var selected: ElevenLabsVoice?
+    @ViewState private var voices: [ElevenLabsVoice] = []
+    @ViewState private var load: Task<Void, Never>?
+    @ViewState private var message: String?
     @FocusState private var searchFocused: Bool
 
     private var hasKey: Bool {

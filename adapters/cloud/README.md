@@ -20,7 +20,7 @@ Inkfall’s voice menu. No changes to the running app are required.
 
 ## Run from a checkout
 
-Use Inkfall’s normal Apple silicon and Xcode toolchain. The default build
+Use Inkfall’s [standard build tools](../../README.md#quick-start). The default build
 writes `.build/InkfallCloud` in the checkout. It does not install a runtime,
 change menu settings, download weights, or create Keychain entries.
 

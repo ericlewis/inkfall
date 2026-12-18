@@ -27,7 +27,7 @@ Both intervals passed in replay with simulated quiet and confirmation samples. T
 
 ## Run the offline checks
 
-From the Inkfall checkout on an Apple silicon Mac with Xcode selected, inspect the installed app without running a debugger.
+From the Inkfall checkout with [Command Line Tools or Xcode](../../docs/capture.md#developer-tools) selected, inspect the installed app without running a debugger.
 
 ```sh
 ./experiments/voice-meter/check.sh --inspect
