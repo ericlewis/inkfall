@@ -1,0 +1,65 @@
+import Foundation
+
+@main
+enum AdapterTests {
+    static func main() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let dir = root.appendingPathComponent("sample")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let manifest = dir.appendingPathComponent("adapter.json")
+        let binary = dir.appendingPathComponent("speak")
+        let minimal = #"{"version":1,"id":"sample","name":"Example"}"#
+        func detected(_ text: String) throws -> [SpeechEngine] {
+            try Data(text.utf8).write(to: manifest)
+            return AdapterCatalog.discover(in: root)
+        }
+
+        let missing = try detected(minimal)
+        precondition(missing.isEmpty)
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: binary)
+        precondition(AdapterCatalog.discover(in: root).isEmpty)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        let engine = AdapterCatalog.discover(in: root).first!
+        precondition(engine.id == "sample" && engine.select()?.arguments == [])
+        precondition(engine.select(dryRun: true) == nil && engine.select(voice: "x") == nil)
+        precondition(engine.select(settings: ["unknown": "yes"]) == nil)
+        let broken = [
+            #"{"version":1,"id":"sample","name":"X","command":"other"}"#,
+            "invalid", String(repeating: " ", count: 140_000) + minimal,
+            minimal.replacingOccurrences(of: ":1", with: ":2"),
+            minimal.replacingOccurrences(of: "sample", with: "another"),
+            minimal.replacingOccurrences(of: "Example", with: "bad\\nline"),
+            #"{"version":1,"id":"sample","name":"X","features":["invalid"]}"#,
+            #"{"version":1,"id":"sample","name":"X","speed":{"min":2,"max":1}}"#,
+            #"{"version":1,"id":"sample","name":"X","options":[{"id":"x","name":"X","choices":[]}]}"#,
+            #"{"version":1,"id":"sample","name":"X","voices":[{"id":"--flag","name":"X"}]}"#,
+            #"{"version":1,"id":"sample","name":"X","models":[{"id":"a","name":"X"},{"id":"a","name":"Y"}]}"#
+        ]
+        for input in broken {
+            let result = try detected(input)
+            precondition(result.isEmpty)
+        }
+        for id in ["none", "elevenlabs", "say", "voca"] {
+            let reserved = root.appendingPathComponent(id)
+            try fm.createDirectory(at: reserved, withIntermediateDirectories: false)
+            try fm.copyItem(at: binary, to: reserved.appendingPathComponent("speak"))
+            let json = minimal.replacingOccurrences(of: "sample", with: id)
+            try Data(json.utf8).write(to: reserved.appendingPathComponent("adapter.json"))
+            precondition(AdapterCatalog.installed(id, in: root) == nil)
+        }
+        precondition(AdapterCatalog.installed("../sample", in: root) == nil)
+        let other = root.appendingPathComponent(".hidden")
+        try fm.moveItem(at: binary, to: other)
+        try fm.createSymbolicLink(at: binary, withDestinationURL: other)
+        let link = try detected(minimal)
+        precondition(link.isEmpty)
+        try fm.removeItem(at: binary)
+        try fm.moveItem(at: other, to: binary)
+        try fm.moveItem(at: manifest, to: other)
+        try fm.createSymbolicLink(at: manifest, withDestinationURL: other)
+        precondition(AdapterCatalog.discover(in: root).isEmpty)
+        print("Adapter manifest and discovery tests passed")
+    }
+}

@@ -6,7 +6,10 @@ private func diagnostic(_ message: String) {
 
 @main
 struct ElevenLabsSpeaker {
-    static func main() {
+    static func main() throws {
+        if CommandLine.arguments.dropFirst() == ["--describe"] {
+            return try SpeechEngine.elevenLabs.describe()
+        }
         let environment = ProcessInfo.processInfo.environment
         var args = CommandLine.arguments.dropFirst()
         var voice = environment["ELEVENLABS_VOICE_ID"]

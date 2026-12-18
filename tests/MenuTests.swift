@@ -58,7 +58,28 @@ struct MenuTests {
         model.useModel(.voca, model: "micro", voice: "sm3", speed: 1.2)
         precondition(!model.cloud && model.selectedEngine == "Micro Voca")
         precondition(model.selectedVoice == "Story · Male")
+        // Simulate installing a voice-only adapter with no model or barge-in.
+        let dir = AdapterCatalog.root.appendingPathComponent("radio")
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let script = dir.appendingPathComponent("speak")
+        try! Data("#!/bin/sh\nexit 1\n".utf8).write(to: script)
+        try! FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        let json = #"""
+        {"version":1,"id":"radio","name":"Radio","voices":[{"id":"one","name":"Studio"}],
+         "options":[{"id":"room","name":"Room","choices":[{"id":"large","name":"Large"},{"id":"small","name":"Small"}]}]}
+        """#
+        try! Data(json.utf8).write(to: dir.appendingPathComponent("adapter.json"))
+        model.refreshAdapters()
+        let dropIn = model.localEngines.first { $0.id == "radio" }!
+        model.useModel(dropIn, model: nil, voice: "one")
+        precondition(model.selectedEngine == "Radio" && model.selectedVoice == "Studio")
+        precondition(!model.selection.engine.supportsBargeIn && model.selection.settings["room"] == "large")
+        model.setOption("room", value: "small")
+        precondition(model.selection.settings["room"] == "small")
         model.useLocal()
+        try! FileManager.default.removeItem(at: dir)
+        model.refreshAdapters()
+        precondition(model.localEngines.map(\.id) == ["voca"])
         model.stopSpeaking()
         await until { model.muted }
         model.disconnect()
@@ -135,7 +156,8 @@ struct MenuTests {
         let process = Process()
         process.executableURL = binary
         process.arguments = ["--exercise-menu"]
-        process.environment = ["ELEVENLABS_API_KEY": "unused"]
+        process.environment = ["ELEVENLABS_API_KEY": "unused",
+                               "INKFALL_ADAPTER_DIR": root.appendingPathComponent("Adapters").path]
         try process.run()
         process.waitUntilExit()
         precondition(process.terminationStatus == 0)
@@ -160,8 +182,15 @@ struct MenuTests {
         vocaCommand["model"] = "micro"
         vocaCommand["voice"] = "sm3"
         vocaCommand["speed"] = 1.2
-        let commands = [initial, local, uninterrupted, cloud, vocaCommand, uninterrupted, ["type": "stop_speaking"]]
-        precondition(NSArray(array: events[1...7].map { $0[1] }).isEqual(to: commands))
+        var radio = uninterrupted
+        radio["tts"] = "radio"
+        radio["voice"] = "one"
+        radio["settings"] = ["room": "large"]
+        var smallRoom = radio
+        smallRoom["settings"] = ["room": "small"]
+        let commands = [initial, local, uninterrupted, cloud, vocaCommand, radio, smallRoom, uninterrupted,
+                        ["type": "stop_speaking"]]
+        precondition(NSArray(array: events[1...commands.count].map { $0[1] }).isEqual(to: commands))
         precondition(NSArray(array: events[events.count - 2]).isEqual(to: [51, vocaCommand]))
     }
 

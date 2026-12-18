@@ -9,7 +9,9 @@ final class MenuModel: ObservableObject {
     @Published private var phase = Phase.idle
     @Published private(set) var selection: SpeechSelection
     private var apiKey: String?
-    let localEngines: [SpeechEngine]
+    @Published private(set) var localEngines: [SpeechEngine]
+    @Published private(set) var mode = "complete"
+    private let bundledModels: [SpeechEngine]
     @Published var autoConnect: Bool {
         didSet {
             UserDefaults.standard.set(autoConnect, forKey: "autoConnect")
@@ -44,7 +46,7 @@ final class MenuModel: ObservableObject {
         return engine.models.first { $0.id == selection.model }?.name ?? engine.name
     }
     var selectedVoice: String {
-        if selection.voice.isEmpty { return "System Default" }
+        if selection.voice.isEmpty { return selection.engine == .say ? "System Default" : selection.engine.name }
         return selection.engine.voices.first { $0.id == selection.voice }?.name ?? selection.voice
     }
     var status: String {
@@ -64,11 +66,12 @@ final class MenuModel: ObservableObject {
         autoConnect = defaults.bool(forKey: "autoConnect")
         bargeIn = defaults.object(forKey: "bargeIn") as? Bool ?? true
         let helpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers")
-        localEngines = SpeechEngine.all.filter { !$0.models.isEmpty && $0.available(in: helpers) }
+        bundledModels = SpeechEngine.builtIns.filter { !$0.models.isEmpty && $0.available(in: helpers) }
+        localEngines = bundledModels + AdapterCatalog.discover()
         let voice = defaults.string(forKey: "localVoice") ?? ""
         localVoice = voice
         let saved = defaults.object(forKey: "localModel") as? [String: Any]
-        let engine = localEngines.first { $0.id == saved?["engine"] as? String }
+        let engine = bundledModels.first { $0.id == saved?["engine"] as? String }
         let restored = engine?.select(model: saved?["model"] as? String,
                                       voice: saved?["voice"] as? String ?? "",
                                       speed: saved?["speed"] as? Double)
@@ -84,6 +87,17 @@ final class MenuModel: ObservableObject {
         Task { [weak self] in
             let voices = await Task.detached(priority: .utility) { LocalVoice.installed() }.value
             self?.voices = voices
+        }
+    }
+
+    func refreshAdapters() {
+        let engines = bundledModels + AdapterCatalog.discover()
+        if engines != localEngines { localEngines = engines }
+        if selection.engine.directory != nil && !engines.contains(selection.engine) {
+            disconnect()
+            selection = SpeechSelection(engine: .say, model: nil, voice: localVoice, speed: nil)
+            mode = "complete"
+            error = "The selected adapter changed or was removed. Select a voice again."
         }
     }
 
@@ -144,6 +158,7 @@ final class MenuModel: ObservableObject {
             return
         }
         error = nil
+        if selection.engine != choice.engine { mode = "complete" }
         selection = choice
         apiKey = key
         configure()
@@ -152,6 +167,7 @@ final class MenuModel: ObservableObject {
     func useLocal() {
         guard let choice = SpeechEngine.say.select(voice: localVoice) else { return }
         error = nil
+        if selection.engine != choice.engine { mode = "complete" }
         selection = choice
         apiKey = nil
         if UserDefaults.standard.object(forKey: "localModel") != nil {
@@ -160,18 +176,39 @@ final class MenuModel: ObservableObject {
         configure()
     }
 
-    func useModel(_ engine: SpeechEngine, model: String, voice: String, speed: Double? = nil) {
+    func useModel(_ engine: SpeechEngine, model: String?, voice: String, speed: Double? = nil,
+                  settings: [String: String]? = nil) {
+        let same = selection.engine == engine
+        let values = settings ?? (same ? selection.settings : [:])
         guard localEngines.contains(engine),
-              let choice = engine.select(model: model, voice: voice, speed: speed) else {
-            error = "This local model or voice is unavailable."
+              let choice = engine.select(model: model, voice: voice, speed: speed, settings: values) else {
+            error = "This model, voice or option is unavailable."
             return
         }
         error = nil
         apiKey = nil
+        if !same { mode = "complete" }
         selection = choice
-        var settings: [String: Any] = ["engine": engine.id, "model": model, "voice": choice.voice]
-        settings["speed"] = choice.speed
-        UserDefaults.standard.set(settings, forKey: "localModel")
+        // Installing a program must not opt the user into running it at login.
+        if engine.directory == nil {
+            var saved: [String: Any] = ["engine": engine.id, "voice": choice.voice]
+            saved["model"] = choice.model
+            saved["speed"] = choice.speed
+            UserDefaults.standard.set(saved, forKey: "localModel")
+        }
+        configure()
+    }
+
+    func setOption(_ id: String, value: String) {
+        var values = selection.settings
+        values[id] = value
+        useModel(selection.engine, model: selection.model, voice: selection.voice,
+                 speed: selection.speed, settings: values)
+    }
+
+    func setStreaming(_ enabled: Bool) {
+        guard selection.engine.supportsChunks else { return }
+        mode = enabled ? "stream" : "complete"
         configure()
     }
 
@@ -181,6 +218,8 @@ final class MenuModel: ObservableObject {
                                       "tts": selection.engine.id, "voice": selection.voice]
         message["model"] = selection.model
         message["speed"] = selection.speed
+        if !selection.settings.isEmpty { message["settings"] = selection.settings }
+        if mode != "complete" { message["mode"] = mode }
         message["api_key"] = apiKey
         session.send(message)
     }

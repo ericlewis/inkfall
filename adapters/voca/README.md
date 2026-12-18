@@ -93,14 +93,10 @@ mispronounced. Text with nothing to pronounce, such as emoji alone, is skipped.
 
 ## Adding another engine
 
-The [shared catalog](../../shared/SpeechEngine.swift) defines the fixed helper
-path, models, voices and speed range. Register a local engine there and add
-its installation and packaging step. The CLI, menu and private service derive
-their options and voice selection from the catalog. The menu does not load
-arbitrary executable paths from configuration. The player reads the
-[standard JSON Lines stream](../../docs/adapters.md) and receives its
-selection through `--model`, `--voice` and `--speed` when applicable.
-For an independent player, the `--pipe` interface requires no registration.
+For an independent engine, [install a drop-in adapter](../../docs/adapters.md#install-a-drop-in-adapter)
+by putting its `adapter.json` and `speak` executable in the adapters folder.
+Voca is also available as a built-in adapter. After setup, inspect its model,
+voice and feature declarations with `.build/voca/speak --describe`.
 
 ## Implementation and tests
 

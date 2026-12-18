@@ -53,6 +53,7 @@ models in the signed app.
 | --- | --- | --- |
 | Menu controls and connection state | [MenuModel](menu/MenuModel.swift) | [Menu lifecycle](tests/MenuTests.swift) |
 | CLI flags and the private service | [Options](cmd/inkfall/Options.swift) and [Session](cmd/inkfall/Session.swift) | [Launcher and service](tests/LauncherTests.swift) |
+| Drop-in discovery and selection | [Catalog](shared/AdapterCatalog.swift) and [engine options](shared/SpeechEngine.swift) | [Manifest validation](tests/AdapterTests.swift) and [menu refresh](tests/MenuTests.swift) |
 | Signature checks and automatic discovery | [Verification](capture/Verification.swift) and [discovery](capture/Discovery.swift) | [Identity and discovery](tests/DiscoveryTests.swift) |
 | Capture and validated events | [Debugger](capture/Debugger.swift) and [validator](capture/Events.swift) | [Debugger fixtures](tests/DebuggerTests.swift) and [events](tests/EventTests.swift) |
 | Stall recovery | [Watchdog](watchdog/StallWatch.swift) | [Recovery](tests/WatchdogTests.swift) |
@@ -60,7 +61,9 @@ models in the signed app.
 | Voca models, voices and speed | [Engine catalog](shared/SpeechEngine.swift) and [Voca stream](adapters/voca/VocaStream.swift) | [Stream tests](adapters/voca/tests/StreamTests.swift) and [model checks](adapters/voca/test.sh) |
 
 For a new voice, start with the [adapter guide](docs/adapters.md).
-The JSON Lines interface lets you test a player independently of capture.
+Use an absolute temporary path in `INKFALL_ADAPTER_DIR` to test discovery
+without editing your usual adapters folder. Verify that listing an adapter
+never launches it and that invalid settings fail before playback.
 
 ## Send a pull request
 

@@ -33,6 +33,10 @@ copies of the Skydive binaries.
 - **Cloud speech and custom adapters.** Selecting ElevenLabs sends
   completed lines to its API. Stopping playback cannot recall text that
   has already been sent. Check what a custom adapter stores or transmits.
+- **Drop-in adapters.** Discovery reads the manifest without running the
+  executable. Once selected, a third-party adapter runs as your user and
+  receives reply text. Only install trusted programs. The reduced process
+  environment does not sandbox them or restrict network access.
 - **Credentials.** The menu keeps the ElevenLabs key in memory for the
   session. The CLI reads it from `ELEVENLABS_API_KEY`. Keep it out of
   command arguments, example files and reports. If a key leaks, revoke

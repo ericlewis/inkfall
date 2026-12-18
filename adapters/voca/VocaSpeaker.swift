@@ -68,7 +68,10 @@ struct VocaSpeaker {
       --pcm            Write 24 kHz mono signed 16-bit little-endian PCM to stdout.
     """
 
-    static func main() {
+    static func main() throws {
+        if CommandLine.arguments.dropFirst() == ["--describe"] {
+            return try SpeechEngine.voca.describe()
+        }
         var model = engineSpec.models[0].id
         var voice = 0
         var speed: Float = 1

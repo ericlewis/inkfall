@@ -48,9 +48,9 @@ to finish.
 **Follow Skydive.** Turn on **Auto-connect** to start listening when
 Skydive opens. Inkfall disconnects when Skydive quits.
 
-**Use the same feed in your app.** All three players read
-[JSON Lines](docs/adapters.md). Pipe the stream into a local speech model,
-a caption window or a file.
+**Bring your own player.** [Install a drop-in adapter](docs/adapters.md#install-a-drop-in-adapter)
+to put its voices and controls in the menu, or pipe the same JSON Lines
+into a caption window or a file.
 
 <br clear="right">
 
@@ -95,9 +95,10 @@ with Skydive closed.
 
 | Control | What happens |
 | --- | --- |
-| **Voice** | Choose **System Default**, **Mac Voices**, a voice under **Local Models**, or **ElevenLabs…**. Switching voices stops the previous voice and clears its queue. Capture stays connected. |
-| **Speed** | Appears for Voca. Set the rate from 0.8× to 1.5×. A change stops current playback and applies to the next line. |
-| **Barge-in** | On by default. A new request stops speech and clears queued lines. Changing this switch leaves the current playback alone. |
+| **Voice** | Choose **System Default**, **Mac Voices**, **Local Models**, **Drop-in Adapters** or **ElevenLabs…**. Switching voices stops the previous voice and clears its queue. Capture stays connected. |
+| **Speed** | Appears for engines with speed control. Voca supports 0.8× to 1.5×. A change stops current playback and applies to the next line. |
+| **Options → Configure** | Choose **Stream chunks** or a setting the selected adapter provides. Changing an option restarts the player and keeps capture connected. |
+| **Barge-in** | On by default for supported players. A new request stops speech and clears queued lines. Changing this switch leaves the current playback alone. |
 | **Stop Speaking** | Silence the rest of this reply. Speech resumes with the next request, even if barge-in is off. |
 | **Auto-connect** | Off by default. Enable it to connect when one Skydive instance is running. Inkfall disconnects when that instance quits. |
 
@@ -110,14 +111,20 @@ After a manual disconnect, use **Connect** to resume or reopen Skydive.
 
 ## Voice engines
 
+To add a player without rebuilding Inkfall, choose **Voice → Open Adapters
+Folder…** and drop in a folder containing `adapter.json` and an executable
+named `speak`. Reopen the menu or run `./run.sh --list-engines` to see the
+voices and options it advertises. Only select players you trust.
+[See the manifest and setup instructions](docs/adapters.md#install-a-drop-in-adapter).
+
 | Engine | What streams | Where speech runs | What you need |
 | --- | --- | --- | --- |
 | [macOS `say`](adapters/say/SayStream.swift) | Whole lines by default. In `--mode stream`, verified fragments can play as sentences. | On your Mac | An installed voice. No API charges. |
 | [Tiny Voca and Micro Voca](#voca) | Sentence chunks from completed English lines | On your Mac | One-time model download. No API key. |
 | [ElevenLabs](#elevenlabs) | Audio as it arrives for each completed line | ElevenLabs synthesizes speech and your Mac plays it | A voice ID and API key. Usage charges may apply. |
-| [Your adapter](docs/adapters.md) | JSON Lines with reply text and request events | Wherever you run it | A program that reads standard input |
+| [Drop-in adapter](docs/adapters.md#install-a-drop-in-adapter) | JSON Lines with reply text and request events | Depends on the adapter | A trusted `speak` executable and `adapter.json` |
 
-All three players support barge-in. Inkfall [waits for each line
+All three built-in players support barge-in. Inkfall [waits for each line
 to be confirmed](docs/adapters.md#what-streams-and-when) before sending
 it to a voice.
 
@@ -167,8 +174,12 @@ directly. Press **Ctrl-C** to stop.
 # Choose an installed voice. List available names with say -v '?'
 ./run.sh --unsafe-live --voice Samantha
 
-# List engines and try a local Voca voice after setup
+# Find the adapters folder and inspect installed engines and their options
+./run.sh --adapter-dir
 ./run.sh --list-engines
+./run.sh --list-engines --json
+
+# Try a local Voca voice after setup
 ./run.sh --unsafe-live --tts voca --model micro --voice sm3 --speed 1.1
 
 # Use ElevenLabs with ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID set
@@ -201,7 +212,8 @@ flowchart LR
     I -->|JSON Lines| M[macOS voice]
     I -->|JSON Lines| V[Voca local model]
     I -->|JSON Lines| E[ElevenLabs player]
-    I -->|Standard output| A[Your adapter]
+    I -->|JSON Lines| D[Selected drop-in]
+    I -->|Standard output| A[Your program]
 ```
 
 The menu app runs the [Swift CLI](cmd/inkfall) as a private child process.
@@ -215,9 +227,14 @@ to attach. Once attached, it checks the event format before forwarding text.
 
 ## Privacy and safety
 
-Inkfall keeps no reply history. The menu remembers your local voice and speed,
-**Barge-in** and **Auto-connect**. The request event omits your prompt,
-but the answer can repeat information you gave Skydive.
+Inkfall keeps no reply history. The menu remembers your Mac or Voca
+selection, **Barge-in** and **Auto-connect**. Drop-in selections last
+only for the current app session. Discovery reads manifests without
+starting players. A selected drop-in runs under your account and can
+store or transmit replies.
+
+The request event omits your prompt, but the answer can repeat information
+you gave Skydive.
 
 Skydive’s `text1` command can also draw an annotation beside an arrow.
 If it does, that text follows the same path as a reply. This includes
@@ -234,6 +251,9 @@ See the [security policy](SECURITY.md) for details and private reporting.
   [offline compatibility check](docs/capture.md#check-a-build-without-attaching).
 - **Voca is missing from the menu.** Check `./run.sh --list-engines`.
   If Voca is installed, quit Inkfall and run `./menu.sh` to bundle it.
+- **A drop-in is missing.** Run `./run.sh --list-engines` and check stderr
+  for skipped folders. Check the [manifest requirements](docs/adapters.md#describe-voices-and-options),
+  then reopen the menu. No rebuild is needed.
 - **You see replies but hear nothing.** Check the mute status and
   [test the player separately](docs/adapters.md#try-a-line-without-skydive).
 
@@ -257,7 +277,7 @@ make test
 These commands build the app and run the offline suite without attaching
 to Skydive. See the [contributor guide](CONTRIBUTING.md) for the source
 map, debugger fixtures and pull request checklist. For a new speech engine,
-start with the [minimal adapter](docs/adapters.md#write-a-caption-adapter).
+start with [adapter discovery](docs/adapters.md#install-a-drop-in-adapter).
 
 ## Acknowledgments
 

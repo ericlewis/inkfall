@@ -5,6 +5,7 @@ struct InkfallMenu: View {
     @State private var editCloud = false
     @State private var voiceID = ""
     @State private var key = ""
+    @State private var folderError = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -21,13 +22,19 @@ struct InkfallMenu: View {
                 voices
             }
             if editCloud { cloudForm.padding(.leading, 36).padding(.bottom, 14) }
-            if let range = model.selection.engine.speedRange, let variant = model.selection.model {
+            if let range = model.selection.engine.speedRange {
                 Divider().padding(.leading, 36)
-                row("speedometer", "Speed", "Speaking rate") { ratePicker(range, variant) }
+                row("speedometer", "Speed", "Speaking rate") { ratePicker(range) }
+            }
+            if !model.selection.engine.options.isEmpty || model.selection.engine.supportsChunks {
+                Divider().padding(.leading, 36)
+                row("slider.horizontal.3", "Options", model.selectedEngine) { adapterOptions }
             }
             Divider().padding(.leading, 36)
-            row("waveform.badge.minus", "Barge-in", "Stop speech on a new request") {
-                Toggle("Barge-in", isOn: $model.bargeIn).labelsHidden()
+            let barge = model.selection.engine.supportsBargeIn
+            row("waveform.badge.minus", "Barge-in", barge ? "Stop speech on a new request" : "Unavailable for this voice") {
+                Toggle("Barge-in", isOn: barge ? $model.bargeIn : .constant(false))
+                    .labelsHidden().disabled(!barge)
             }
             Divider().padding(.leading, 36)
             row("link", "Auto-connect", "Connect when Skydive opens") {
@@ -61,6 +68,11 @@ struct InkfallMenu: View {
         .toggleStyle(.switch)
         .padding(.horizontal, 18)
         .frame(width: 354)
+        .onAppear { model.refreshAdapters() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            model.refreshAdapters()
+        }
+        .alert("Couldn’t open the adapters folder.", isPresented: $folderError) { Button("OK") {} }
     }
 
     private func row<Control: View>(_ icon: String, _ title: String, _ detail: String,
@@ -108,6 +120,47 @@ struct InkfallMenu: View {
         }
     }
 
+    private var adapterOptions: some View {
+        Menu("Configure") {
+            if model.selection.engine.supportsChunks {
+                Toggle("Stream chunks", isOn: Binding(
+                    get: { model.mode == "stream" }, set: model.setStreaming))
+            }
+            ForEach(model.selection.engine.options) { option in
+                Menu(option.name) {
+                    ForEach(option.choices) { value in
+                        Button { model.setOption(option.id, value: value.id) } label: {
+                            if model.selection.settings[option.id] == value.id {
+                                Label(value.name, systemImage: "checkmark")
+                            } else { Text(value.name) }
+                        }
+                    }
+                }
+            }
+        }
+        .controlSize(.regular)
+        .fixedSize()
+    }
+
+    private func select(_ engine: SpeechEngine, modelID: String?, voice: String) {
+        let speed = model.selection.engine == engine ? model.selection.speed : nil
+        model.useModel(engine, model: modelID, voice: voice, speed: speed)
+        editCloud = false
+        key = ""
+    }
+
+    @ViewBuilder private func voiceChoices(_ engine: SpeechEngine, modelID: String?) -> some View {
+        if engine.voices.isEmpty {
+            Button("Use default voice") { select(engine, modelID: modelID, voice: "") }
+        } else {
+            ForEach(engine.voices) { voice in
+                Button { select(engine, modelID: modelID, voice: voice.id) } label: {
+                    voiceLabel("\(voice.name) (\(voice.id))", engine: engine, modelID: modelID, voice: voice.id)
+                }
+            }
+        }
+    }
+
     private var voices: some View {
         let groups = Dictionary(grouping: model.voices) { voice in
             let language = String(voice.locale.prefix(while: { $0 != "_" && $0 != "-" }))
@@ -126,21 +179,26 @@ struct InkfallMenu: View {
                     }
                 }
             }
-            if !model.localEngines.isEmpty {
+            let local = model.localEngines.filter { $0.directory == nil }
+            if !local.isEmpty {
                 Section("Local Models") {
-                    ForEach(model.localEngines) { engine in
+                    ForEach(local) { engine in
                         ForEach(engine.models) { variant in
-                            Menu(variant.name) {
-                                ForEach(engine.voices) { voice in
-                                    Button {
-                                        let speed = model.selection.engine == engine ? model.selection.speed : nil
-                                        model.useModel(engine, model: variant.id, voice: voice.id, speed: speed)
-                                        editCloud = false
-                                        key = ""
-                                    } label: {
-                                        voiceLabel("\(voice.name) (\(voice.id))", engine: engine,
-                                                   modelID: variant.id, voice: voice.id)
-                                    }
+                            Menu(variant.name) { voiceChoices(engine, modelID: variant.id) }
+                        }
+                    }
+                }
+            }
+            let installed = model.localEngines.filter { $0.directory != nil }
+            if !installed.isEmpty {
+                Section("Drop-in Adapters") {
+                    ForEach(installed) { engine in
+                        Menu("\(engine.name) (\(engine.id))") {
+                            if engine.models.isEmpty {
+                                voiceChoices(engine, modelID: nil)
+                            } else {
+                                ForEach(engine.models) { variant in
+                                    Menu(variant.name) { voiceChoices(engine, modelID: variant.id) }
                                 }
                             }
                         }
@@ -150,6 +208,12 @@ struct InkfallMenu: View {
             Divider()
             Button(model.cloud ? "Change ElevenLabs Voice…" : "ElevenLabs…") {
                 editCloud = true
+            }
+            Button("Open Adapters Folder…") {
+                do {
+                    try FileManager.default.createDirectory(at: AdapterCatalog.root, withIntermediateDirectories: true)
+                    folderError = !NSWorkspace.shared.open(AdapterCatalog.root)
+                } catch { folderError = true }
             }
         } label: {
             Text(model.selectedVoice)
@@ -170,13 +234,13 @@ struct InkfallMenu: View {
         } else { Text(title) }
     }
 
-    private func ratePicker(_ range: ClosedRange<Double>, _ variant: String) -> some View {
+    private func ratePicker(_ range: ClosedRange<Double>) -> some View {
         let selection = model.selection
         let steps = Int((10 * range.lowerBound).rounded())...Int((10 * range.upperBound).rounded())
         return Picker("Speed", selection: Binding(
             get: { Int(((selection.speed ?? 1) * 10).rounded()) },
             set: { step in
-                model.useModel(selection.engine, model: variant, voice: selection.voice, speed: Double(step) / 10)
+                model.useModel(selection.engine, model: selection.model, voice: selection.voice, speed: Double(step) / 10)
             }
         )) {
             ForEach(steps, id: \.self) { step in

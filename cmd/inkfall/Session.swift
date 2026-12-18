@@ -11,6 +11,8 @@ private struct Control: Decodable {
 
     var model: String?
     var speed: Double?
+    var settings: [String: String]?
+    var mode: String?
 
     var selection: SpeechSelection? {
         guard type == "configure", let tts, let engine = SpeechEngine.named(tts), let voice else { return nil }
@@ -18,7 +20,8 @@ private struct Control: Decodable {
             guard let api_key, !api_key.isEmpty, api_key.utf8.count <= 4096,
                   api_key.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         } else if api_key != nil { return nil }
-        return engine.select(model: model, voice: voice, speed: speed)
+        if let mode, mode != "complete" && !(mode == "stream" && engine.supportsChunks) { return nil }
+        return engine.select(model: model, voice: voice, speed: speed, settings: settings ?? [:])
     }
 }
 
@@ -147,13 +150,14 @@ final class Session {
         guard let selection = c.selection, let barge = c.barge_in else {
             throw Failure("Invalid menu settings.")
         }
-        bargeIn = barge
+        bargeIn = barge && selection.engine.supportsBargeIn
+        let mode = c.mode ?? "complete"
         // Toggling barge-in only gates future request events. Don't restart
         // either process or discard the queue when that setting changes.
-        if options.selection != selection || key != (c.api_key ?? "") {
+        if options.selection != selection || options.mode != mode || key != (c.api_key ?? "") {
             stopSpeaker()
             options.selection = selection
-            options.mode = "complete"
+            options.mode = mode
             key = c.api_key ?? ""
             if !muted { try startSpeaker() }
         }

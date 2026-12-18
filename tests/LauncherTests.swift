@@ -75,7 +75,7 @@ private final class Child {
         process.executableURL = root.appendingPathComponent(".build/inkfall")
         process.arguments = args
         process.currentDirectoryURL = root.deletingLastPathComponent()
-        process.environment = ["TEST_DIRECTORY": root.path].merging(extra) { _, value in value }
+        process.environment = ["TEST_DIRECTORY": root.path, "INKFALL_ADAPTER_DIR": root.appendingPathComponent("Adapters").path].merging(extra) { _, value in value }
         process.standardInput = input
         process.standardOutput = output
         process.standardError = errors
@@ -98,6 +98,35 @@ private final class Child {
 private func calls(_ root: URL) throws -> [Call] {
     let data = try Data(contentsOf: root.appendingPathComponent("calls"))
     return try data.split(separator: 10).map { try JSONDecoder().decode(Call.self, from: $0) }
+}
+
+// Discovery must never run an installed executable. This mock records the
+// first launch and echoes its arguments and input without playing anything.
+private func installAdapter(_ root: URL) throws -> URL {
+    let directory = root.appendingPathComponent("Adapters/sample")
+    try files.createDirectory(at: directory, withIntermediateDirectories: true)
+    let json = #"""
+    {
+      "version":1, "id":"sample", "name":"Sample",
+      "models":[{"id":"small","name":"Small"}],
+      "voices":[{"id":"kai","name":"Kai"},{"id":"lee","name":"Lee"}],
+      "speed":{"min":0.8,"max":1.5}, "features":["dry-run","barge-in","stream"],
+      "options":[{"id":"tone","name":"Tone","choices":[{"id":"clear","name":"Clear"},{"id":"soft","name":"Soft"}]}]
+    }
+    """#
+    let program = #"""
+    #!/bin/sh
+    set -e
+    test -z "$ELEVENLABS_API_KEY$API_SECRET$TEST_DIRECTORY"
+    printf '%s\n' "$@" > "$(dirname "$0")/started"
+    printf '%s\n' "$@"
+    cat
+    """#
+    try Data(json.utf8).write(to: directory.appendingPathComponent("adapter.json"))
+    let executable = directory.appendingPathComponent("speak")
+    try Data(program.utf8).write(to: executable)
+    try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+    return directory
 }
 
 private func checkLauncher(_ root: URL) throws {
@@ -157,6 +186,27 @@ private func checkLauncher(_ root: URL) throws {
     for voice in ["Demo_123-abc", String(repeating: "x", count: 128)] {
         try run(cloud + ["--voice", voice])
     }
+
+    let dropIn = try installAdapter(root)
+    let metadata = try run(["--list-engines", "--json"])
+    let entries = try JSONSerialization.jsonObject(with: Data(metadata.stdout.utf8)) as! [[String: Any]]
+    precondition(entries.count == 4 && entries.last?["source"] as? String == "drop-in")
+    precondition(!files.fileExists(atPath: dropIn.appendingPathComponent("started").path))
+    let adapter = ["--stdin", "--tts", "sample"]
+    for extra in [["--model", "missing"], ["--option", "color=blue"], ["--option", "tone=invalid"],
+                  ["--option", "tone=soft", "--option", "tone=soft"], ["--voice", "bad"],
+                  ["--speed", "1.6"], ["--option", "tone"], ["--option", "=empty"]] {
+        try run(adapter + extra, 2)
+    }
+    let settings = ["--mode", "stream", "--model", "small", "--voice", "lee",
+                    "--speed", "1.2", "--option", "tone=soft", "--no-barge-in", "--dry-run"]
+    let spoken = try run(adapter + settings, body: demo,
+                         env: ["ELEVENLABS_API_KEY": "private-key", "API_SECRET": "private-secret"])
+    precondition(spoken.stdout == settings.joined(separator: "\n") + "\n" + demo)
+    let defaults = try run(adapter, body: demo)
+    precondition(defaults.stdout == "--mode\ncomplete\n--model\nsmall\n--voice\nkai\n--option\ntone=clear\n" + demo)
+    try files.removeItem(at: dropIn)
+    try run(adapter, 2)
 
     let list = try run(["--list-engines"])
     precondition(list.calls.isEmpty && list.stdout.contains("voca") && list.stdout.contains("sm3"))
@@ -339,6 +389,20 @@ private func checkMenu(_ checkout: URL) throws {
         let records = try calls(rejected.root)
         precondition(records.isEmpty)
     }
+
+    // Install while connected. A new selection must reach the same capture
+    // session, and a verbose adapter must not corrupt the status channel.
+    let dynamic = try Menu(checkout)
+    try dynamic.control(config)
+    let plugin = try installAdapter(dynamic.root)
+    try dynamic.control(#"{"type":"configure","tts":"sample","voice":"lee","barge_in":true,"settings":{"tone":"soft"}}"#)
+    let receipt = plugin.appendingPathComponent("started")
+    for _ in 0..<100 where !files.fileExists(atPath: receipt.path) { usleep(10_000) }
+    try dynamic.send(line(6))
+    try dynamic.control(config)
+    let argv = try String(contentsOf: receipt, encoding: .utf8)
+    precondition(argv.contains("tone=soft") && argv.contains("lee"))
+    try dynamic.end()
 
     let cloud = try Menu(checkout)
     try cloud.control(#"{"type":"configure","tts":"elevenlabs","voice":"voice-id","barge_in":true,"api_key":"private-key"}"#)

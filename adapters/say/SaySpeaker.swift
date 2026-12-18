@@ -7,7 +7,11 @@ struct SaySpeaker {
         exit(2)
     }
 
-    static func main() {
+    static func main() throws {
+        if CommandLine.arguments.dropFirst() == ["--describe"] {
+            let voices = LocalVoice.installed().map { SpeechEngine.Choice($0.name, $0.name) }
+            return try SpeechEngine.say.describe(voices: voices)
+        }
         var args = CommandLine.arguments.dropFirst()
         var voice: String?
         var stream = false

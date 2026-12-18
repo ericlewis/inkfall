@@ -1,9 +1,8 @@
 import Foundation
 
-// The menu and CLI both select from this catalog. Only registered helpers
-// can receive replies. Never derive an executable path from a control event.
+// Bundled voices and data-only manifests use the same selection rules.
 struct SpeechEngine: Identifiable, Equatable {
-    struct Choice: Identifiable, Equatable {
+    struct Choice: Identifiable, Equatable, Codable {
         let id: String
         let name: String
 
@@ -21,6 +20,26 @@ struct SpeechEngine: Identifiable, Equatable {
     var speedRange: ClosedRange<Double>?
     var supportsChunks = false
     var requiresKey = false
+    var supportsBargeIn = true
+    var supportsDryRun = true
+    var options: [AdapterManifest.Option] = []
+    var directory: URL?
+
+    var manifest: AdapterManifest {
+        var features = [String]()
+        if supportsBargeIn { features.append("barge-in") }
+        if supportsDryRun { features.append("dry-run") }
+        if supportsChunks { features.append("stream") }
+        return AdapterManifest(version: 1, id: id, name: name, models: models, voices: voices,
+                               speed: speedRange.map { .init(min: $0.lowerBound, max: $0.upperBound) },
+                               features: features, options: options)
+    }
+
+    func describe(voices: [Choice]? = nil) throws {
+        var description = manifest
+        if let voices { description.voices = voices }
+        try FileHandle.standardOutput.write(contentsOf: JSONEncoder().encode(description) + [10])
+    }
 
     static let say = SpeechEngine(id: "say", name: "macOS", helper: "SaySpeaker", supportsChunks: true)
     static let elevenLabs = SpeechEngine(id: "elevenlabs", name: "ElevenLabs",
@@ -34,17 +53,29 @@ struct SpeechEngine: Identifiable, Equatable {
                  Choice("sf1", "Story · Female"), Choice("sm3", "Story · Male"),
                  Choice("pf4", "Promo · Female"), Choice("pm2", "Promo · Male")],
         speedRange: 0.8...1.5)
-    static let all = [say, voca, elevenLabs]
+    static let builtIns = [say, voca, elevenLabs]
 
-    static func named(_ id: String) -> Self? { all.first { $0.id == id } }
+    static func named(_ id: String) -> Self? {
+        builtIns.first { $0.id == id } ?? AdapterCatalog.installed(id)
+    }
 
-    func available(in directory: URL) -> Bool {
-        FileManager.default.isExecutableFile(atPath: directory.appendingPathComponent(helper).path)
+    func available(in bin: URL) -> Bool {
+        if directory != nil { return AdapterCatalog.installed(id) == self }
+        return FileManager.default.isExecutableFile(atPath: bin.appendingPathComponent(helper).path)
     }
 
     // The first model and voice are the defaults for a catalog-backed engine.
     func select(model: String? = nil, voice: String = "", speed: Double? = nil,
-                dryRun: Bool = false) -> SpeechSelection? {
+                settings: [String: String] = [:], dryRun: Bool = false) -> SpeechSelection? {
+        if dryRun && !supportsDryRun { return nil }
+        if directory != nil, voices.isEmpty, !voice.isEmpty { return nil }
+        var resolved: [String: String] = [:]
+        for option in options {
+            guard let value = settings[option.id] ?? option.choices.first?.id,
+                  option.choices.contains(where: { $0.id == value }) else { return nil }
+            resolved[option.id] = value
+        }
+        guard settings.keys.allSatisfy({ resolved[$0] != nil }) else { return nil }
         if let model, !models.contains(where: { $0.id == model }) { return nil }
         if let speed, speedRange?.contains(speed) != true { return nil }
         let chosen = voice.isEmpty ? voices.first?.id ?? "" : voice
@@ -53,7 +84,7 @@ struct SpeechEngine: Identifiable, Equatable {
         if !voices.isEmpty && !voices.contains(where: { $0.id == chosen }) { return nil }
         if requiresKey && !(dryRun && chosen.isEmpty) &&
             chosen.range(of: #"^[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) == nil { return nil }
-        return SpeechSelection(engine: self, model: model ?? models.first?.id, voice: chosen, speed: speed)
+        return SpeechSelection(engine: self, model: model ?? models.first?.id, voice: chosen, speed: speed, settings: resolved)
     }
 }
 
@@ -62,12 +93,16 @@ struct SpeechSelection: Equatable {
     let model: String?
     let voice: String
     let speed: Double?
+    var settings: [String: String] = [:]
 
     var arguments: [String] {
         var args: [String] = []
         if let model { args += ["--model", model] }
         if !voice.isEmpty { args += ["--voice", voice] }
         if let speed { args += ["--speed", String(speed)] }
+        for (name, value) in settings.sorted(by: { $0.key < $1.key }) {
+            args += ["--option", "\(name)=\(value)"]
+        }
         return args
     }
 }

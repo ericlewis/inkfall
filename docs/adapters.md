@@ -30,6 +30,119 @@ echo '{"type":"assistant_response","id":"c1","text":"Select Sound in the sidebar
   ./run.sh --stdin --tts voca --model tiny --voice a000 --speed 1.1 --dry-run
 ```
 
+## Install a drop-in adapter
+
+Choose **Voice → Open Adapters Folder…** to create and open the folder.
+The CLI prints its path with `./run.sh --adapter-dir`. Put each adapter
+in its own directory with a JSON manifest and an executable named `speak`.
+Inkfall reads the directory when you open the menu, list engines, or
+select an adapter.
+
+```text
+~/Library/Application Support/Inkfall/Adapters/
+└── studio/
+    ├── adapter.json
+    └── speak
+```
+
+Discovery reads metadata without launching third-party programs. The
+selection lasts for this app session. To uninstall an adapter, move its
+folder out and reopen the menu. If the selected manifest changes or
+disappears, Inkfall disconnects and asks you to select a voice again.
+
+> [!IMPORTANT]
+> Only select adapters you trust. A player is an executable running under
+> your account. It receives your reply text and could store or transmit it.
+> Inkfall passes a minimal environment and never provides its ElevenLabs
+> credentials to drop-ins. A dry run still executes the selected player.
+
+### Try discovery without speech
+
+This example creates a disposable adapter that prints its arguments and
+copies its input to the terminal. The environment override lasts only
+inside the subshell. The example leaves your installed players alone.
+
+```sh
+(
+  set -eu
+  export INKFALL_ADAPTER_DIR="$(mktemp -d)"
+  dir="$INKFALL_ADAPTER_DIR/echo-test"
+  mkdir "$dir"
+  echo '{"version":1,"id":"echo-test","name":"Echo Test","voices":[{"id":"one","name":"One"}]}' > "$dir/adapter.json"
+  printf '%s\n' '#!/bin/sh' 'echo "$@"' 'cat' > "$dir/speak"
+  chmod +x "$dir/speak"
+  ./run.sh --list-engines
+  echo '{"type":"assistant_response","id":"c1","text":"Hello."}' |
+    ./run.sh --stdin --tts echo-test
+)
+```
+
+You should see `--voice one` followed by the unchanged JSON line.
+For your own player, use a compiled executable or a script with an
+absolute interpreter path. Inkfall supplies `PATH=/usr/bin:/bin:/usr/sbin:/sbin`
+and passes through `HOME`, `LANG` and `TMPDIR` when available. Resolve
+resources relative to the executable. The menu discards player stdout.
+
+### Describe voices and options
+
+A minimal `adapter.json` needs `version`, `id` and `name`. The ID must match
+the folder. Use up to 48 lowercase ASCII letters, digits or hyphens, starting
+with a letter. Inkfall reserves built-in IDs and `none`. Keep the manifest
+within 128 KiB. Use regular files and directories without symlinks.
+Unknown top-level keys cause Inkfall to skip the adapter.
+
+```json
+{
+  "version": 1,
+  "id": "studio",
+  "name": "Studio",
+  "models": [{"id": "small", "name": "Small"}],
+  "voices": [{"id": "riley", "name": "Riley"}, {"id": "kai", "name": "Kai"}],
+  "speed": {"min": 0.8, "max": 1.5},
+  "features": ["dry-run", "barge-in", "stream"],
+  "options": [
+    {"id": "tone", "name": "Tone", "choices": [
+      {"id": "warm", "name": "Warm"}, {"id": "clear", "name": "Clear"}
+    ]}
+  ]
+}
+```
+
+Inkfall reads the lists in order and uses the first choice as the default.
+Omit lists that don’t apply. Each list of models, voices or option choices
+can contain up to 512 entries. Each ID must be unique within its list and
+contain up to 96 ASCII letters, digits, dots, hyphens or underscores,
+starting with a letter or digit. Names must be nonblank, contain no control
+characters and fit within 64 characters.
+
+| Declaration | Arguments passed to `speak` |
+| --- | --- |
+| `models`, `voices` | `--model ID` and `--voice ID` for declared lists. All models share the same voices. |
+| `speed` | `--speed RATE` when requested. Use distinct lower and upper bounds in tenths within 0.1–5.0. The range must include 1.0. |
+| `options` | One `--option ID=VALUE` per setting, including defaults. Declare up to eight uniquely named IDs using the adapter ID rules. Each option needs at least one choice. |
+| `stream` | `--mode complete` by default, or `--mode stream` to use validated fragments. |
+| `barge-in` | Interrupt on `request_started` unless given `--no-barge-in`. |
+| `dry-run` | Accept `--dry-run` to skip playback and remote API calls. |
+
+With the Studio manifest above and a compatible executable installed,
+choose **Voice → Drop-in Adapters → Studio (studio) → Small → Kai (kai)**,
+then **Options → Configure → Tone**. The equivalent CLI example follows.
+Inkfall rejects unsupported choices before launching the player.
+
+```sh
+./run.sh --list-engines
+./run.sh --list-engines --json
+echo '{"type":"assistant_response","id":"one","text":"Hello."}' |
+  ./run.sh --stdin --tts studio --voice kai --option tone=clear --dry-run
+```
+
+The JSON listing includes `installed`, `source` and `manifest` for each
+engine. Inspect a built-in player directly with `.build/SaySpeaker --describe`,
+`.build/ElevenLabsSpeaker --describe` or, after setup, `.build/voca/speak --describe`.
+Inkfall never calls a drop-in to ask for metadata.
+To test outside your usual folder, set `INKFALL_ADAPTER_DIR` to an absolute
+path before launching the CLI or app.
+
 ## Write a caption adapter
 
 Start with a terminal that prints complete lines. Save this as
@@ -160,6 +273,11 @@ until the completed command confirms a matching prefix.
 Keep reading events during playback. Otherwise a new request has to wait
 behind the speech it was supposed to interrupt. The built-in adapters enable
 barge-in by default. A custom adapter can ignore `request_started`.
+
+In the menu, Inkfall filters out request events when barge-in is disabled
+or unsupported. In a CLI pipeline, the player receives the events and
+must honor `--no-barge-in` if it advertises barge-in. The player also
+receives optional deltas in complete mode and should ignore them.
 
 The capture helper always discards unfinished commands when Skydive registers
 a new request. Turning off barge-in preserves active and queued speech. It

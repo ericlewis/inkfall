@@ -52,7 +52,8 @@ target=arm64-apple-macosx14.0
 xcrun clang++ -std=c++17 -target "$target" -O2 -I ort/include -c "$src/Voca.cpp" -o Voca.o
 xcrun swiftc -parse-as-library -swift-version 5 -target "$target" -O \
     -import-objc-header "$src/Voca.h" "$src/VocaSpeaker.swift" "$src/VocaStream.swift" \
-    "$src/../../shared/SpeechEngine.swift" "$src/../elevenlabs/PCMPlayer.swift" Voca.o -L ort/lib -lonnxruntime -lc++ \
+    "$src/../../shared/SpeechEngine.swift" "$src/../../shared/AdapterCatalog.swift" \
+    "$src/../elevenlabs/PCMPlayer.swift" Voca.o -L ort/lib -lonnxruntime -lc++ \
     -Xlinker -rpath -Xlinker '@executable_path' -o out/speak
 cp -L ort/lib/libonnxruntime.1.dylib out/
 mv tiny.onnx micro.onnx out/

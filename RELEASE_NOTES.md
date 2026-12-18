@@ -5,6 +5,11 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 
 ## What it does
 
+- Discovers [drop-in players](docs/adapters.md#install-a-drop-in-adapter)
+  from `adapter.json` and a sibling `speak` executable. The menu refreshes
+  when opened. Use `--adapter-dir` to find the folder, `--list-engines --json`
+  for machine-readable capabilities and `--option ID=VALUE` to choose settings.
+  Discovery never launches a third-party player.
 - Adds a SwiftUI menu bar app with local voice selection, optional
   ElevenLabs playback, a barge-in switch, and **Stop Speaking**. Build it
   with `./menu.sh` on Apple silicon with Xcode 27. The deployment target
@@ -37,12 +42,15 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
   The CLI can also read JSON Lines from `--stdin` and route them to macOS
   `say`, ElevenLabs or an installed Voca player with Skydive closed.
 - Emits a text-free `request_started` event when a new typed or spoken task is
-  registered. All three players interrupt active and queued playback by default.
+  registered. All three built-in players interrupt active and queued playback by default.
   Use `--no-barge-in` or turn off **Barge-in** in the menu to let it finish.
   The JSON Lines stream is unchanged.
 
 ## Validation
 
+- Offline tests use disposable adapters to verify manifest validation,
+  discovery without execution, option forwarding, installation and removal
+  while the menu is running, and separation of adapter output from menu status.
 - A silent live check of the signed Swift helper produced one spoken request
   event followed by one matching “amber kite” line. Capture exited cleanly.
   Across 100 stops the p95 upper bound was 1 ms and the maximum was 6.592 ms

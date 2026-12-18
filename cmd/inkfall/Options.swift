@@ -10,14 +10,17 @@ struct Options {
       --unsafe-live     Attach to Skydive. LLDB pauses the app to copy each event.
       --pipe            Write JSON Lines to stdout without speech (also --tts none).
       --stdin           Read JSON Lines from stdin without attaching to Skydive.
-      --list-engines    Show installation status and Voca models, voices and speeds.
+      --list-engines [--json]  Show engines, voices and supported options.
+      --adapter-dir     Print the folder for drop-in adapters.
+      --tts ENGINE      Select an engine by ID. Run --list-engines for IDs.
+      --option ID=VALUE Choose an adapter setting. Repeat for other settings.
       --tts voca        Use optional local Voca speech (install with adapters/voca/setup.sh).
-      --model ID        Voca model: tiny (default) or micro.
-      --speed RATE      Voca speaking rate, 0.8 through 1.5 (default 1).
+      --model ID        Choose a model advertised by the engine.
+      --speed RATE      Speaking rate if supported (default 1).
       --tts say         Use macOS speech locally (default).
       --tts elevenlabs  Send completed lines to ElevenLabs using ELEVENLABS_API_KEY.
       --voice NAME      Mac voice name, local voice ID or ElevenLabs voice ID.
-      --mode MODE       complete (default) or stream (sentence chunks for say).
+      --mode MODE       complete (default) or stream if supported.
       --no-barge-in     Finish current and queued speech when a new request arrives.
       --dry-run         Skip playback and API calls. Voca still synthesizes locally.
                         --unsafe-live still attaches.
@@ -40,6 +43,7 @@ struct Options {
         var voice = ""
         var model: String?
         var speed: Double?
+        var settings: [String: String] = [:]
 
         func value(for flag: String) throws -> String {
             guard let value = remaining.popFirst(), !value.isEmpty, !value.hasPrefix("--") else {
@@ -62,6 +66,12 @@ struct Options {
                 tts = flag == "--pipe" ? "none" : try value(for: flag)
             case "--pid": options.pid = try value(for: flag)
             case "--mode": options.mode = try value(for: flag)
+            case "--option":
+                let pair = try value(for: flag).split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                guard pair.count == 2, !pair[0].isEmpty, !pair[1].isEmpty, settings[String(pair[0])] == nil else {
+                    throw Failure("Pass each --option ID=VALUE once.")
+                }
+                settings[String(pair[0])] = String(pair[1])
             case "--model": model = try value(for: flag)
             case "--speed":
                 guard let rate = Double(try value(for: flag)), rate.isFinite else {
@@ -85,7 +95,7 @@ struct Options {
         }
         if options.service {
             guard options.live, tts.isEmpty, options.mode.isEmpty, voice.isEmpty,
-                  model == nil, speed == nil,
+                  model == nil, speed == nil, settings.isEmpty,
                   !options.dryRun, options.bargeIn else {
                 throw Failure("Use --service with --unsafe-live and an optional --pid only.")
             }
@@ -98,7 +108,7 @@ struct Options {
         }
         if tts == "none" {
             guard options.live, options.mode == "complete", voice.isEmpty,
-                  model == nil, speed == nil, !options.dryRun, options.bargeIn else {
+                  model == nil, speed == nil, settings.isEmpty, !options.dryRun, options.bargeIn else {
                 throw Failure("Use --pipe with --unsafe-live and no speech options.")
             }
             options.pipe = true
@@ -108,7 +118,13 @@ struct Options {
             throw Failure("Unknown speech engine. Run --list-engines.")
         }
         if options.mode == "stream" && !engine.supportsChunks {
-            throw Failure("Only say supports --mode stream.")
+            throw Failure("\(engine.name) does not support --mode stream.")
+        }
+        if !options.bargeIn && !engine.supportsBargeIn {
+            throw Failure("\(engine.name) does not support barge-in.")
+        }
+        if options.dryRun && !engine.supportsDryRun {
+            throw Failure("\(engine.name) does not support --dry-run.")
         }
         if engine.requiresKey {
             let env = ProcessInfo.processInfo.environment
@@ -122,8 +138,8 @@ struct Options {
                 }
             }
         }
-        guard let selection = engine.select(model: model, voice: voice, speed: speed, dryRun: options.dryRun) else {
-            throw Failure("Invalid model, voice or speed for \(engine.name). Run --list-engines.")
+        guard let selection = engine.select(model: model, voice: voice, speed: speed, settings: settings, dryRun: options.dryRun) else {
+            throw Failure("Invalid model, voice, speed or option for \(engine.name). Run --list-engines.")
         }
         options.selection = selection
         return options

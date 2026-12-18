@@ -6,7 +6,7 @@ XCODE := $(shell /usr/bin/xcode-select -p)/../SharedFrameworks
 LLDB_FLAGS = -cxx-interoperability-mode=default -Xcc -std=c++17 -I capture -I vendor/lldb/include -F "$(XCODE)" -framework LLDB -Xlinker -rpath -Xlinker "$(XCODE)"
 LLDB_HEADERS = capture/LLDB.h capture/module.modulemap $(wildcard vendor/lldb/include/lldb/*.h vendor/lldb/include/lldb/API/*.h)
 CAPTURE = $(wildcard capture/*.swift)
-ENGINES = shared/SpeechEngine.swift
+ENGINES = shared/SpeechEngine.swift shared/AdapterCatalog.swift
 CLI = $(addprefix $(BUILD)/,inkfall InkfallCapture InkfallWatchdog SaySpeaker ElevenLabsSpeaker)
 
 .PHONY: all menu test test-debugger test-livekit
@@ -20,13 +20,13 @@ define compile
 	  $(SWIFTC) $(1) $(filter %.swift,$^) -o "$$tmp"; mv -f "$$tmp" "$@"
 endef
 
-$(BUILD)/inkfall: $(wildcard cmd/inkfall/*.swift) $(ENGINES) Makefile
+$(BUILD)/inkfall: $(wildcard cmd/inkfall/*.swift) menu/LocalVoice.swift $(ENGINES) Makefile
 	$(call compile,-O)
 $(BUILD)/InkfallMenu: $(wildcard menu/*.swift) $(ENGINES) Makefile
 	$(call compile,-O)
-$(BUILD)/SaySpeaker: $(wildcard adapters/say/*.swift) Makefile
+$(BUILD)/SaySpeaker: $(wildcard adapters/say/*.swift) menu/LocalVoice.swift $(ENGINES) Makefile
 	$(call compile,-O)
-$(BUILD)/ElevenLabsSpeaker: $(wildcard adapters/elevenlabs/*.swift) Makefile
+$(BUILD)/ElevenLabsSpeaker: $(wildcard adapters/elevenlabs/*.swift) $(ENGINES) Makefile
 	$(call compile,-O)
 $(BUILD)/InkfallWatchdog: $(wildcard watchdog/*.swift) Makefile
 	$(call compile,-O)
@@ -42,10 +42,11 @@ test-debugger: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 test-livekit: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 	@$(BUILD)/DebuggerTests livekit
 
-TESTS = DiscoveryTests EventTests LauncherTests SayTests ElevenLabsTests VoiceTests MonitorTests MenuTests WatchdogTests
+TESTS = AdapterTests DiscoveryTests EventTests LauncherTests SayTests ElevenLabsTests VoiceTests MonitorTests MenuTests WatchdogTests
 TEST_BINS = $(addprefix $(BUILD)/,$(TESTS))
 $(TEST_BINS): $(BUILD)/%: tests/%.swift Makefile
 	$(call compile,-warnings-as-errors)
+$(BUILD)/AdapterTests: $(ENGINES)
 $(BUILD)/DiscoveryTests: capture/Discovery.swift capture/Verification.swift
 $(BUILD)/EventTests: capture/Events.swift capture/Trace.swift
 $(BUILD)/SayTests: adapters/say/SayStream.swift
