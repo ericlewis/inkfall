@@ -40,7 +40,9 @@ built-in macOS `say` command.
 
 > [!WARNING]
 > Live capture is experimental. Inkfall uses an LLDB breakpoint that pauses
-> Skydive while it reads each event. A stalled debugger can freeze the app.
+> Skydive while it copies each event. An independent watchdog terminates the
+> tap if Skydive remains stopped for five seconds. A stalled debugger can
+> still interrupt the app until that safeguard acts.
 
 Open Skydive, then run this from the repository root.
 
@@ -50,7 +52,13 @@ Open Skydive, then run this from the repository root.
 
 When you see `listening to Skydive PID …`, ask Skydive a question.
 **Ctrl-C** stops Inkfall and detaches the debugger. Speaking over a reply
-doesn’t automatically stop playback.
+does not stop playback at the first syllable. When Skydive registers a new
+typed or spoken request, the local `say` adapter stops its active utterance
+and clears queued speech. This is a request-submission boundary, not
+microphone-onset detection; the Realtime adapter does not yet interrupt.
+Inkfall also suppresses drawing commands already active at that boundary.
+A command that begins afterward has no task ID, so late text from the old
+request could still be spoken.
 
 | Task | Command |
 | --- | --- |
@@ -102,6 +110,7 @@ JSON object per line, with newlines in `text` escaped. Diagnostics go to stderr.
 | --- | --- |
 | `assistant_response` | Read `text` once per `id`. It contains the full string for one completed command. Most adapters only need this event. |
 | `assistant_delta` | Optionally accumulate fragments for the same `id`. The final string includes that prefix, so avoid speaking it twice. |
+| `request_started` | Text-free control event with `id` and `source` (`typed` or `spoken_summary`). Stop older playback and clear its queue. |
 
 Treat IDs as opaque. Each run gets a fresh random prefix. Keep reading while
 audio plays. If the queue fills, Inkfall can drop deltas and will report
@@ -132,6 +141,7 @@ The launcher builds the Swift adapter into `.build/` on first use.
 It supports complete mode only and streams audio from `gpt-realtime-2.1-mini`.
 The adapter checks the [generated transcript](https://developers.openai.com/api/docs/guides/realtime-conversations)
 for wording changes, though a match can’t guarantee verbatim playback.
+It does not currently stop playback on `request_started`.
 
 Add `--dry-run` to prepare requests without a key, API calls, or sound.
 The launcher still attaches to Skydive. Live Realtime playback is unverified.
@@ -166,6 +176,12 @@ flowchart LR
 
 That `text` field is the string you saw in the terminal. Inkfall keeps no
 reply log by default.
+
+At a breakpoint, Inkfall copies at most 256 KiB of event bytes and resumes
+Skydive before parsing JSON or writing to an adapter. A bounded, ordered
+worker handles parsing and output. Raw-queue overflow or a failed drain makes
+capture exit nonzero; malformed or unrelated packets can be ignored. The
+watchdog confirms it is armed before LLDB attaches and exits when the tap ends.
 
 <details>
 <summary><strong>Why only one Skydive build?</strong></summary>
@@ -205,4 +221,17 @@ The marker itself is visible in process arguments.
 The second command exercises LLDB against a small test process. An early
 prototype froze Skydive. In a live trial with the revised loop, the captured
 text matched the on-screen reply, the local dry run counted one utterance,
-and LLDB detached cleanly. Audible playback of a live reply remains unverified.
+and LLDB detached cleanly. A controlled voice steer produced two distinct
+`spoken_summary` tasks before the shorter drawing. A separate live voice
+request emitted `request_started` followed by response events. Local speech
+cancellation passes silent fake-process tests; audible interruption during a
+live Skydive session remains unverified.
+
+For the pause-reduction path, a mock target completed nine events even when
+JSON parsing or both output sinks were stalled. Its measured breakpoint
+handling maximum was below 6 ms in each case. One bounded Skydive run handled
+51 events with a 5.733 ms maximum and a 1 ms p95 histogram upper bound;
+the attach-to-initial-resume lower bound was 15.130 ms. These are host-side
+measurements from event handling through `Continue()` returning. They exclude
+LLDB event-delivery delay and do not measure full app latency. The user
+reported no noticeable slowdown in that run.

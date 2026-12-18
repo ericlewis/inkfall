@@ -20,6 +20,8 @@ class SpeechQueue:
         self.limit = limit
         self.condition = threading.Condition()
         self.closed = False
+        self.generation = 0
+        self.active = None
         self.dropped_chunks = 0
         self.dropped_final = 0
 
@@ -42,13 +44,58 @@ class SpeechQueue:
             while not self.items and not self.closed:
                 self.condition.wait()
             if self.items:
-                return self.items.popleft()
+                return (*self.items.popleft(), self.generation)
             return None
+
+    def is_current(self, generation):
+        with self.condition:
+            return generation == self.generation
+
+    def register(self, generation, process):
+        with self.condition:
+            if generation != self.generation:
+                return False
+            self.active = process
+            return True
+
+    def release(self, process):
+        with self.condition:
+            if self.active is process:
+                self.active = None
+
+    def interrupt(self):
+        with self.condition:
+            self.generation += 1
+            self.items.clear()
+            process = self.active
+            self.active = None
+        if process is not None:
+            _stop_process(process)
 
     def close(self):
         with self.condition:
             self.closed = True
             self.condition.notify_all()
+
+
+def _stop_process(process):
+    if process.poll() is not None:
+        return
+    try:
+        process.terminate()
+    except ProcessLookupError:
+        return
+    try:
+        process.wait(timeout=0.5)
+    except subprocess.TimeoutExpired:
+        try:
+            process.kill()
+        except ProcessLookupError:
+            return
+        try:
+            process.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 def _sentence_end(text, start):
@@ -69,6 +116,13 @@ class SpeechInput:
         if not isinstance(event, dict):
             return
         kind = event.get("type")
+        if kind == "request_started":
+            if (isinstance(event.get("id"), str) and event["id"]
+                    and event.get("source") in ("typed", "spoken_summary")):
+                self.completed.update(self.states)
+                self.states.clear()
+                self.queue.interrupt()
+            return
         response_id = event.get("id")
         text = event.get("text")
         if kind not in ("assistant_delta", "assistant_response"):
@@ -115,15 +169,37 @@ def _speak_worker(speech_queue, voice, dry_run, result):
         item = speech_queue.get()
         if item is None:
             break
-        text, _ = item
+        text, _, generation = item
         if dry_run:
-            result["utterances"] += 1
+            if speech_queue.is_current(generation):
+                result["utterances"] += 1
             continue
+        if not speech_queue.is_current(generation):
+            continue
+        process = None
         try:
-            subprocess.run(command, input=text, text=True, check=True)
+            # Do not feed text until registration checks the request generation.
+            process = subprocess.Popen(command, stdin=subprocess.PIPE, text=True)
+            if not speech_queue.register(generation, process):
+                process.stdin.close()
+                _stop_process(process)
+                continue
+            process.communicate(input=text, timeout=600)
+            if process.returncode:
+                raise subprocess.CalledProcessError(process.returncode, command)
+        except subprocess.TimeoutExpired:
+            if process is not None:
+                _stop_process(process)
+            if speech_queue.is_current(generation):
+                result["error"] = 1
+                break
         except (subprocess.CalledProcessError, OSError, UnicodeError) as error:
-            result["error"] = getattr(error, "returncode", 1)
-            break
+            if speech_queue.is_current(generation):
+                result["error"] = getattr(error, "returncode", 1)
+                break
+        finally:
+            if process is not None:
+                speech_queue.release(process)
 
 
 def main():
