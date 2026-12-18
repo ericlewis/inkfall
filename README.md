@@ -1,62 +1,202 @@
-# Inkfall (experimental)
+<h1 align="center">Inkfall</h1>
 
-This bridge reads Skydive's decrypted WebRTC data-channel events at
-`TransceiverPeer dataChannel:didReceiveMessageWithBuffer:`. A controlled live
-reply matched `computer.commands` → `updates[].command.text` with `op=ready`,
-`command.type=computer.ink`, and `command.tool=text1`. The bridge emits that
-text as an `assistant_response` JSON line. It uses no OCR, does not modify the
-app bundle, and writes no response text to disk by default.
+<p align="center">
+  <strong>Skydive replies, out loud or on <code>stdout</code>.</strong>
+</p>
 
-**Experimental.** The first LLDB callback runner blocked Skydive and crashed
-on shutdown. The revised host-thread event loop passed synthetic-process
-trials and bounded live captures with clean detaches. It matched the
-visible controlled reply text in a `text1` command. A live pipeline into
-`speak.py --mode complete --dry-run` accepted exactly one utterance and exited
-successfully. Audible playback of a live reply has not been tested. The CLI
-requires an explicit `--unsafe-live` option.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#use-the-pipe">Use the pipe</a> ·
+  <a href="#realtime-voice">Realtime voice</a> ·
+  <a href="#how-it-works">How it works</a>
+</p>
 
-It is pinned to Skydive `26.1214.1002552` (commit
-`9e02b9abfd07fe04508ab8e1376fb203496cfede`) and its bundled
-LiveKitWebRTC. A different build fails before attaching. Full Xcode and a
-running Skydive session are required.
+Tucked between Skydive’s pens and eraser is an ink tool called `text1`.
+That’s how Skydive writes a reply on your screen.
 
-To speak complete replies using the local macOS voice:
+Inkfall reads the string in that drawing command before it becomes pixels.
+By default, your Mac reads it aloud. Add `--pipe` and you get JSON Lines.
+No screenshots, OCR, or changes to Skydive.app.
 
-```sh
-./run.sh --unsafe-live --mode complete
+```console
+$ ./run.sh --unsafe-live --pipe
+listening to Skydive PID 59267
+{"type": "assistant_response", "id": "…-s1-c1", "text": "The landing zone is clear."}
 ```
 
-The launcher also accepts `--mode stream`, `--voice NAME`, `--pid PID`, and
-`--dry-run`. The dry run still attaches to Skydive; it counts utterances
-without playing audio. Select `--mode stream` to speak sentence-sized chunks.
-The source also emits `assistant_delta` lines for verified
-`updates[].append` fragments, keyed to
-the same response ID. Skydive's early command preview did not expose the
-`text1` tool in the observed reply, so the bridge currently buffers fragments
-until the final `ready` command confirms them. Stream mode may start speaking
-only when the response is complete. Complete mode is the reliable choice for
-the observed event sequence.
+*Example with the ID shortened. Only the JSON goes to stdout.*
 
-The TTS process reads stdin while a separate worker invokes `/usr/bin/say`,
-so slow speech cannot block Skydive's receive thread. It passes text through
-stdin instead of a process argument. Queue saturation is reported; a lost
-finalized response makes the capture process exit nonzero.
+## Quick start
 
-`--diagnose` writes distinct event *types* to stderr. `--diagnose-schema`
-prints command field names and enum values. `--marker 'test phrase'` reports
-only JSON field paths containing that exact phrase. Diagnostics never print
-unrelated text values.
+You’ll need an **Apple silicon Mac**, **full Xcode** selected with
+`xcode-select`, and **Skydive 26.1214.1002552**. Local speech uses the
+built-in macOS `say` command.
 
-Run the isolated validation with:
+> [!WARNING]
+> Live capture is experimental. Inkfall uses an LLDB breakpoint that pauses
+> Skydive while it reads each event. A stalled debugger can freeze the app.
+
+Open Skydive, then run this from the repository root.
 
 ```sh
+./run.sh --unsafe-live
+```
+
+When you see `listening to Skydive PID …`, ask Skydive a question.
+**Ctrl-C** stops Inkfall and detaches the debugger. Speaking over a reply
+doesn’t automatically stop playback.
+
+| Task | Command |
+| --- | --- |
+| List installed voices | `say -v '?'` |
+| Pick a voice | `./run.sh --unsafe-live --voice Samantha` |
+| Count utterances silently | `./run.sh --unsafe-live --dry-run` |
+| Find running Skydive processes | `pgrep -x Skydive` |
+| Select one process by its ID | `./run.sh --unsafe-live --pid PID` |
+
+<details>
+<summary><strong>Try the speaker without opening Skydive</strong></summary>
+
+Send one sample event straight to [the local speaker](speak.py).
+
+```sh
+echo '{"type":"assistant_response","id":"demo","text":"The landing zone is clear."}' |
+  /usr/bin/python3 speak.py --dry-run
+```
+
+This counts one utterance without attaching a debugger or playing audio.
+Remove `--dry-run` to hear it. A dry run through `run.sh` still attaches to Skydive.
+
+</details>
+
+## Use the pipe
+
+**One answer can span several drawing commands.** Inkfall can pass the first
+completed line to a speaker while Skydive draws the rest. Skydive also uses
+`text1` for labels, so those come through too.
+
+To see just the words in your terminal, filter the stream with `jq`.
+
+```sh
+./run.sh --unsafe-live --pipe |
+  jq --unbuffered -r 'select(.type == "assistant_response") | .text'
+```
+
+To build your own voice adapter, start with the launcher’s local pipeline.
+
+```sh
+set -o pipefail
+./run.sh --unsafe-live --pipe | /usr/bin/python3 speak.py --mode complete
+```
+
+Replace the right side with any program that reads stdin. You’ll get one
+JSON object per line, with newlines in `text` escaped. Diagnostics go to stderr.
+
+| Event | How to use it |
+| --- | --- |
+| `assistant_response` | Read `text` once per `id`. It contains the full string for one completed command. Most adapters only need this event. |
+| `assistant_delta` | Optionally accumulate fragments for the same `id`. The final string includes that prefix, so avoid speaking it twice. |
+
+Treat IDs as opaque. Each run gets a fresh random prefix. Keep reading while
+audio plays. If the queue fills, Inkfall can drop deltas and will report
+the count on exit. It exits with an error if it loses a completed response
+or the pipe breaks.
+
+### When does speech start?
+
+Skydive sends early `append` chunks, but in a live trace they didn’t match
+the start of the displayed line. Inkfall waits for `ready` and only emits
+deltas when the joined fragments match a prefix of the completed text.
+
+Local `--mode stream` can split those verified fragments into sentences.
+It doesn’t make text arrive earlier. The default `--mode complete` speaks
+each completed command as one utterance.
+
+## Realtime voice
+
+The optional [Realtime adapter](adapters/realtime/RealtimeSpeaker.swift)
+sends completed text, **including matching labels**, to OpenAI. It uses
+`OPENAI_API_KEY` from your environment. [API usage is billed separately](https://developers.openai.com/api/docs/quickstart).
+
+```sh
+./run.sh --unsafe-live --tts realtime --voice marin
+```
+
+The launcher builds the Swift adapter into `.build/` on first use.
+It supports complete mode only and streams audio from `gpt-realtime-2.1-mini`.
+The adapter checks the [generated transcript](https://developers.openai.com/api/docs/guides/realtime-conversations)
+for wording changes, though a match can’t guarantee verbatim playback.
+
+Add `--dry-run` to prepare requests without a key, API calls, or sound.
+The launcher still attaches to Skydive. Live Realtime playback is unverified.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["text1 command"] --> B["Skydive draws the line"]
+    A --> C["Inkfall reads the string"]
+    C --> D["JSON Lines"]
+    D --> E["Local speaker"]
+    D --> F["Your program"]
+    D --> G["Realtime adapter"]
+```
+
+[Inkfall](inkfall.py) reads incoming WebRTC messages at
+`TransceiverPeer.dataChannel:didReceiveMessageWithBuffer:`. Inside a
+`computer.commands` event, it looks for an entry like this in the `updates` array.
+
+```json
+{
+  "command_id": "demo",
+  "op": "ready",
+  "command": {
+    "type": "computer.ink",
+    "tool": "text1",
+    "text": "The landing zone is clear."
+  }
+}
+```
+
+That `text` field is the string you saw in the terminal. Inkfall keeps no
+reply log by default.
+
+<details>
+<summary><strong>Why only one Skydive build?</strong></summary>
+
+An app update can move the breakpoint or change the buffer layout. Before
+attaching, Inkfall checks the build, Skydive commit
+`9e02b9abfd07fe04508ab8e1376fb203496cfede`, and SHA-256 hashes of both
+Skydive and LiveKitWebRTC. It checks the loaded image UUIDs before setting
+the breakpoint. Selecting a PID still runs all of these checks.
+
+</details>
+
+<details>
+<summary><strong>Inspect event timing without printing replies</strong></summary>
+
+```sh
+/usr/bin/python3 inkfall.py --unsafe-live --trace-updates > /dev/null
+```
+
+The trace writes up to 512 entries to stderr, including timestamps,
+command states, text lengths, and prefix checks. Redirecting stdout discards
+the normal reply stream. Press **Ctrl-C** when you’re done.
+
+Use `--diagnose` for event names, `--diagnose-schema` for command fields,
+or `--marker 'test phrase'` to find which fields contain a known phrase.
+The marker itself is visible in process arguments.
+
+</details>
+
+## Verification
+
+```sh
+/usr/bin/python3 -m unittest discover -s tests
 /usr/bin/python3 tests/test_mock.py
-/usr/bin/python3 tests/test_responses.py
-/usr/bin/python3 tests/test_run.py
 ```
 
-This uses a debugger software breakpoint on Skydive's WebRTC receive thread.
-Each event briefly pauses that thread until the monitor resumes it. A bounded
-host queue keeps speech and stdout writes off that thread. The binary offsets
-and private buffer layout can change in any app update; hash and UUID checks
-reject uninspected builds.
+The second command exercises LLDB against a small test process. An early
+prototype froze Skydive. In a live trial with the revised loop, the captured
+text matched the on-screen reply, the local dry run counted one utterance,
+and LLDB detached cleanly. Audible playback of a live reply remains unverified.
