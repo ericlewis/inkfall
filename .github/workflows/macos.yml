@@ -26,6 +26,8 @@ jobs:
         run: |
           xcodebuild -quiet -scheme "Inkfall App" -destination "platform=macOS,arch=arm64" test
           /usr/bin/codesign --verify --deep --strict .build/xcode/Inkfall.app
+          test -s .build/xcode/Inkfall.app/Contents/Resources/Assets.car
+          test -s .build/xcode/Inkfall.app/Contents/Resources/Inkfall.icns
           .build/xcode/Inkfall.app/Contents/Helpers/inkfall --help
       - name: Exercise the bundled adapters without audio or API calls
         run: |

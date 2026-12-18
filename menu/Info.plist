@@ -4,6 +4,10 @@
 <dict>
     <key>CFBundleExecutable</key>
     <string>Inkfall</string>
+    <key>CFBundleIconFile</key>
+    <string>Inkfall</string>
+    <key>CFBundleIconName</key>
+    <string>Inkfall</string>
     <key>CFBundleIdentifier</key>
     <string>com.ericlewis.inkfall</string>
     <key>CFBundleInfoDictionaryVersion</key>

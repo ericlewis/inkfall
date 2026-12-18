@@ -7,7 +7,8 @@ requires full Xcode 27. Command Line Tools still support the CLI and live
 capture in a prebuilt app. The v0.1.1 download is unchanged.
 
 - [Open Package.swift in Xcode](CONTRIBUTING.md#open-in-xcode) and select
-  **Inkfall App**. **⌘B** signs `.build/xcode/Inkfall.app` with all five helpers. Quit any running copy before pressing **⌘R**.
+  **Inkfall App**. **⌘B** signs `.build/xcode/Inkfall.app` with the Inkfall
+  icon and all five helpers. Quit any running copy before pressing **⌘R**.
   The Terminal build stays at `.build/Inkfall.app`.
 - The menu uses Swift Observation for voice selection, previews and connection
   status. Forgetting the ElevenLabs key switches active playback to macOS

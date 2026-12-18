@@ -33,7 +33,8 @@ later** and Swift 6.4. SwiftPM uses the selected developer tools.
 | Build and sign the menu app | No | Yes |
 
 The capture helper uses Apple’s LLDB framework and the [C++ headers](vendor/lldb/README.md)
-in this repository. The menu uses SwiftUI’s `@State` macro. Select full Xcode for that build. To do this for one
+in this repository. The menu uses SwiftUI’s `@State` macro and the icon
+asset compiler. Select full Xcode for that build. To do this for one
 command, use `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer ./menu.sh --build`.
 
 ### Open in Xcode

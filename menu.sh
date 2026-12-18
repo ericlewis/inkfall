@@ -8,7 +8,8 @@ if (( $# > 1 )) || [[ $# == 1 && $1 != --build && $1 != --xcode ]]; then
 fi
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-if [[ $(/usr/bin/xcode-select -p) == /Library/Developer/CommandLineTools ]]; then
+if [[ $(/usr/bin/xcode-select -p) == /Library/Developer/CommandLineTools ]] ||
+    ! actool=$(/usr/bin/xcrun --find actool 2>/dev/null); then
     printf '%s\n' 'Building Inkfall.app requires full Xcode. Select Xcode or use ./run.sh for the CLI.' >&2
     exit 1
 fi
@@ -58,6 +59,29 @@ contents="$stage/Inkfall.app/Contents"
 mkdir -p "$contents"/{MacOS,Helpers,Resources}
 cp menu/Info.plist "$contents/"
 cp "$products/InkfallMenu" "$contents/MacOS/Inkfall"
+root=$(pwd -P)
+min_macos=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' menu/Info.plist)
+if ! icon_log=$(
+    "$actool" "$root/menu/Inkfall.icon" \
+        --compile "$root/$contents/Resources" \
+        --output-format human-readable-text \
+        --warnings --errors \
+        --output-partial-info-plist "$root/$stage/icon.plist" \
+        --app-icon Inkfall \
+        --enable-on-demand-resources NO \
+        --development-region en \
+        --target-device mac \
+        --minimum-deployment-target "$min_macos" \
+        --platform macosx 2>&1
+); then
+    printf '%s\n' "$icon_log" >&2
+    exit 1
+fi
+if [[ ! -f $contents/Resources/Assets.car || ! -f $contents/Resources/Inkfall.icns ]]; then
+    printf '%s\n' "$icon_log" >&2
+    printf 'Failed to compile menu/Inkfall.icon.\n' >&2
+    exit 1
+fi
 for name in inkfall InkfallCapture InkfallWatchdog SaySpeaker ElevenLabsSpeaker; do
     cp "$products/$name" "$contents/Helpers/"
     /usr/bin/codesign --force --sign - "$contents/Helpers/$name"
