@@ -100,10 +100,12 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
   line with no deliberate interruption. The revised detector requires two
   low readings at least 450 ms apart before accepting speech. It rejects
   that false stop in replay. The current version also blocks the early
-  signal on speakers. A read-only check identified the Mac’s speaker
-  output. Simulations covered headphone playback, mixed routes, an
-  unplug and a missing change notification. A deliberate early stop
-  on physical headphones still needs live verification.
+  signal on speakers. On a Mac using its built-in speakers, the signed
+  service issued no early-stop token to a silent capture fixture and
+  forwarded the normal request to the player. Simulations covered
+  headphone playback, mixed routes, unplugging headphones and a missed
+  change notification. A deliberate early stop on physical headphones
+  still needs live verification.
 - The cloud tests use fake credentials, HTTP responses, WebSocket events
   and audio sinks. They exercise connection reuse, interruption, stale
   callbacks, provider errors and disposable installs. Public catalog
@@ -118,7 +120,9 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 - A live geometry check found that **Talk or type** keeps the field in
   place while the window grows from 116 to 150 points. The revised tracker
   calculated the same position in 87 samples, including 50 with the
-  Accessibility lookup skipped.
+  Accessibility lookup skipped. After relaunch, the actual button was
+  within half a point of that position. Clicking it opened the controls
+  with **Barge-in** on and **Voice barge-in** off.
 - Synthetic tests cover 381 input widths in both layouts,
   missed measurements, a 120-frame drag and hiding the waveform on both
   orb layouts, including during transitions. They also simulate
