@@ -101,8 +101,7 @@ struct Tools {
     }
 }
 
-@main
-enum Inkfall {
+package enum InkfallCLI {
     private static func execute(_ command: Process) throws -> Never {
         // A single filter inherits the terminal and its signals directly.
         let path = command.executableURL!.path
@@ -114,7 +113,7 @@ enum Inkfall {
         throw Failure("Cannot execute \(path).")
     }
 
-    static func main() {
+    package static func run(routeProvider: HeadphoneRouteProvider = .system) {
         let args = Array(CommandLine.arguments.dropFirst())
         if args.contains("--help") || args.contains("-h") {
             print(Options.usage)
@@ -144,7 +143,7 @@ enum Inkfall {
                 let key = ProcessInfo.processInfo.environment["ELEVENLABS_API_KEY"] ?? ""
                 try execute(tools.speaker(options, key: key))
             }
-            let session = Session(options: options)
+            let session = Session(options: options, routeProvider: routeProvider)
             try session.start()
             dispatchMain()
         } catch {

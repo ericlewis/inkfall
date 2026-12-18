@@ -41,7 +41,8 @@ check_destination() {
 
 check_destination
 if [[ ${1:-} != --xcode ]]; then
-    /usr/bin/make -s menu
+    /usr/bin/xcrun swift build -c release --product InkfallMenu
+    products=$(/usr/bin/xcrun swift build -c release --show-bin-path)
 fi
 mkdir -p "$output"
 stage=$(mktemp -d "$output/menu.XXXXXX")

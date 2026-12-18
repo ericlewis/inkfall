@@ -14,7 +14,7 @@ speech and to Inkfall’s own audio on speakers.
 
 ## Which outputs qualify
 
-The [route check](../cmd/inkfall/HeadphoneOutput.swift) runs separately
+The [route check](../Sources/InkfallCLI/HeadphoneOutput.swift) runs separately
 from request handling. The player must have one active output device that
 matches the default output. Every output stream on that device must report
 a headphone or headset terminal. Inkfall accepts Core Audio’s
@@ -35,7 +35,7 @@ next playback starts.
    branch and Boolean store inside the signed orb renderer. Meeting the
    normal [capture checks](capture.md#what-happens-when-you-connect)
    remains mandatory. A missing meter leaves request stops available.
-2. When a built-in player signals playback, the [menu service](../cmd/inkfall/Session.swift)
+2. When a built-in player signals playback, the [menu service](../Sources/InkfallCLI/Session.swift)
    verifies its output, watches for changes and issues a fresh token
    only for verified headphones. The [existing debugger](../Sources/InkfallCaptureLLDB/OrbMeter.swift)
    arms the meter on the next regular stop. It samples a baseline, then

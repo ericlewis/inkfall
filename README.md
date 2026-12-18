@@ -345,7 +345,7 @@ flowchart LR
     I -->|Standard output| A[Your program]
 ```
 
-The menu app runs the [Swift CLI](cmd/inkfall) as a private child process.
+The menu app runs the [Swift CLI](Sources/InkfallCLI) as a private child process.
 It sends settings to the CLI and receives connection status. A separate
 [Swift helper](Sources/InkfallCaptureLLDB/Debugger.swift) calls LLDB directly to capture text.
 Switching voices leaves that helper connected.

@@ -1,10 +1,50 @@
 import CoreAudio
 import Foundation
 
+package struct HeadphoneRoute: Equatable, @unchecked Sendable {
+    private let token: AnyHashable
+    private let observer: @Sendable (DispatchQueue, @escaping @Sendable () -> Void) -> (@Sendable () -> Void)?
+
+    package init<Token: Hashable & Sendable>(
+        token: Token,
+        observe: @escaping @Sendable (DispatchQueue, @escaping @Sendable () -> Void) -> (@Sendable () -> Void)?
+    ) {
+        self.token = AnyHashable(token)
+        self.observer = observe
+    }
+
+    package static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.token == rhs.token
+    }
+
+    func observe(on queue: DispatchQueue, changed: @escaping @Sendable () -> Void) -> (@Sendable () -> Void)? {
+        observer(queue, changed)
+    }
+}
+
+package struct HeadphoneRouteProvider: Sendable {
+    private let lookup: @Sendable (pid_t) -> HeadphoneRoute?
+
+    package init(_ lookup: @escaping @Sendable (pid_t) -> HeadphoneRoute?) {
+        self.lookup = lookup
+    }
+
+    func current(for pid: pid_t) -> HeadphoneRoute? {
+        lookup(pid)
+    }
+
+    package static let system = HeadphoneRouteProvider { pid in
+        guard let output = HeadphoneOutput.current(for: pid) else { return nil }
+        return HeadphoneRoute(token: output) { queue, changed in
+            output.observe(on: queue, changed: changed)
+        }
+    }
+}
+
 // Match the actual player's output with the current default. A device name,
 // a Bluetooth connection and the presence of a headset mic prove nothing
 // about where the reply is playing. Query only output-side metadata.
-struct HeadphoneOutput: Equatable {
+struct HeadphoneOutput: Equatable, Hashable, Sendable {
     let process: AudioObjectID
     let device: AudioObjectID
     let streams: [AudioObjectID]
@@ -74,15 +114,17 @@ struct HeadphoneOutput: Equatable {
 
     // Stop monitoring this utterance on any route change, including an
     // unplug followed by a quick reconnect to the original output.
-    func observe(on queue: DispatchQueue, changed: @escaping () -> Void) -> (() -> Void)? {
-        let block: AudioObjectPropertyListenerBlock = { _, _ in changed() }
-        var registered: [(AudioObjectID, AudioObjectPropertyAddress)] = []
-        func remove() {
-            for (object, original) in registered {
+    func observe(on queue: DispatchQueue, changed: @escaping @Sendable () -> Void) -> (@Sendable () -> Void)? {
+        struct ListenerBox: @unchecked Sendable { let block: AudioObjectPropertyListenerBlock }
+        let listener = ListenerBox { _, _ in changed() }
+        typealias Registration = (AudioObjectID, AudioObjectPropertyAddress)
+        @Sendable func unregister(_ entries: [Registration]) {
+            for (object, original) in entries {
                 var address = original
-                AudioObjectRemovePropertyListenerBlock(object, &address, queue, block)
+                AudioObjectRemovePropertyListenerBlock(object, &address, queue, listener.block)
             }
         }
+        var registered: [Registration] = []
         let properties: [(AudioObjectID, AudioObjectPropertySelector, AudioObjectPropertyScope)] = [
             (Self.system, kAudioHardwarePropertyDefaultOutputDevice, Self.global),
             (process, kAudioProcessPropertyDevices, Self.output),
@@ -92,12 +134,12 @@ struct HeadphoneOutput: Equatable {
         for (object, selector, scope) in properties {
             var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope,
                                                      mElement: kAudioObjectPropertyElementMain)
-            guard AudioObjectAddPropertyListenerBlock(object, &address, queue, block) == noErr else {
-                remove()
+            guard AudioObjectAddPropertyListenerBlock(object, &address, queue, listener.block) == noErr else {
+                unregister(registered)
                 return nil
             }
             registered.append((object, address))
         }
-        return remove
+        return { [registered] in unregister(registered) }
     }
 }

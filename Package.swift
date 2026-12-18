@@ -102,9 +102,16 @@ let package = Package(
             dependencies: ["InkfallCore"],
             path: "adapters/elevenlabs"
         ),
+        .target(
+            name: "InkfallCLI",
+            dependencies: ["InkfallCore"]
+        ),
         .executableTarget(
-            name: "inkfall", dependencies: ["InkfallCore", "InkfallCapture", "SaySpeaker", "ElevenLabsSpeaker"],
-            path: "cmd/inkfall"
+            name: "inkfall",
+            dependencies: [
+                "InkfallCLI", "InkfallCore", "InkfallCapture", "SaySpeaker",
+                "ElevenLabsSpeaker",
+            ]
         ),
         // Test support and fixture executables (not distributed).
         .target(
@@ -115,6 +122,11 @@ let package = Package(
             name: "TestHelper",
             dependencies: ["InkfallCore"],
             path: "Tests/Fixtures/TestHelper"
+        ),
+        .executableTarget(
+            name: "MockVoiceService",
+            dependencies: ["InkfallCLI", "InkfallCore"],
+            path: "Tests/Fixtures/MockVoiceService"
         ),
         .target(
             name: "DebuggerFixtureMeter",
@@ -156,7 +168,15 @@ let package = Package(
             ],
             swiftSettings: testingPlugins
         ),
+        .testTarget(
+            name: "InkfallCLITests",
+            dependencies: [
+                "InkfallCLI", "InkfallCore", "inkfall", "MockVoiceService",
+                "TestSupport", "TestHelper",
+            ],
+            swiftSettings: testingPlugins
+        ),
     ] + menuTargets,
-    swiftLanguageModes: [.v5],
+    swiftLanguageModes: [.v6],
     cxxLanguageStandard: .cxx20
 )

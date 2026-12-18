@@ -29,6 +29,7 @@ later** and Swift 6.4. SwiftPM uses the selected developer tools.
 | --- | --- | --- |
 | Run a prebuilt app with live capture | Yes | Yes |
 | Build the CLI, capture and speech helpers | Yes | Yes |
+| Run `swift test` | Four non-menu targets | All five targets |
 | Build and sign the menu app | No | Yes |
 
 The capture helper uses Apple’s LLDB framework and the [C++ headers](vendor/lldb/README.md)
@@ -79,7 +80,9 @@ swift test
 ./adapters/cloud/test.sh
 ```
 
-Use `make test` with Xcode selected for both SwiftPM and standalone tests.
+The package tests cover voice selection, adapter discovery, capture validation,
+watchdog recovery, playback and CLI sessions. With Xcode selected, `swift test`
+also covers the menu, previews and Keychain integration using test doubles.
 The cloud script and [debugger fixtures](docs/capture.md#verification) run separately.
 
 To build the app in release mode, quit the local copy you’re replacing
@@ -127,11 +130,11 @@ or the **Inkfall App** scheme to bundle the models.
 | Voice names and engine options | [System voices](Sources/InkfallCore/LocalVoice.swift) and [voice selection](Sources/InkfallCore/SpeechEngine.swift) | [Core tests](Tests/InkfallCoreTests) |
 | Restoring voices, fallback and notifications | [MenuModel](Sources/InkfallMenu/MenuModel.swift) and [alerts](Sources/InkfallMenu/MenuAlerts.swift) | [Menu lifecycle](Tests/InkfallMenuTests/MenuTests.swift) |
 | Menu bar and auto-connect | [Menu](Sources/InkfallMenu/InkfallMenu.swift) and [workspace monitor](Sources/InkfallMenu/SkydiveMonitor.swift) | [Layout and lifecycle](Tests/InkfallMenuTests/MenuTests.swift) and [launch detection](Tests/InkfallMenuTests/MonitorTests.swift) |
-| CLI flags and the private service | [Options](cmd/inkfall/Options.swift) and [Session](cmd/inkfall/Session.swift) | [Launcher and service](Tests/LauncherTests.swift) |
+| CLI flags and the private service | [Options](Sources/InkfallCLI/Options.swift) and [Session](Sources/InkfallCLI/Session.swift) | [Launcher and service](Tests/InkfallCLITests/LauncherTests.swift) |
 | Drop-in discovery and selection | [Catalog](Sources/InkfallCore/AdapterCatalog.swift) and [engine options](Sources/InkfallCore/SpeechEngine.swift) | [Manifest validation](Tests/InkfallCoreTests/AdapterTests.swift) and [menu refresh](Tests/InkfallMenuTests/MenuTests.swift) |
 | Signature checks and automatic discovery | [Verification](Sources/InkfallCaptureCore/Verification.swift) and [discovery](Sources/InkfallCaptureCore/Discovery.swift) | [Identity and discovery](Tests/InkfallCaptureTests/DiscoveryTests.swift) |
 | Capture and validated events | [Debugger](Sources/InkfallCaptureLLDB/Debugger.swift) and [validator](Sources/InkfallCaptureCore/Events.swift) | [Debugger fixtures](Tests/Fixtures/DebuggerRunner/DebuggerTests.swift) and [events](Tests/InkfallCaptureTests/EventTests.swift) |
-| Voice barge-in | [Headphones](cmd/inkfall/HeadphoneOutput.swift), [orb meter](Sources/InkfallCaptureLLDB/OrbMeter.swift) and [service](cmd/inkfall/Session.swift) | [Route checks](Tests/HeadphoneTests.swift), [discovery tests](Tests/InkfallCaptureTests/DiscoveryTests.swift), [service tests](Tests/LauncherTests.swift) and `swift run InkfallDebuggerTests` |
+| Voice barge-in | [Headphones](Sources/InkfallCLI/HeadphoneOutput.swift), [orb meter](Sources/InkfallCaptureLLDB/OrbMeter.swift) and [service](Sources/InkfallCLI/Session.swift) | [Route checks](Tests/InkfallCLITests/HeadphoneTests.swift), [discovery tests](Tests/InkfallCaptureTests/DiscoveryTests.swift), [service tests](Tests/InkfallCLITests/LauncherTests.swift) and `swift run InkfallDebuggerTests` |
 | Early sentence measurements | [Sentence study](Sources/InkfallCaptureCore/SentenceStudy.swift) | [Timing and privacy tests](Tests/InkfallCaptureTests/SentenceStudyTests.swift) |
 | Stall recovery | [Watchdog](Sources/InkfallWatchdog/StallWatch.swift) | [Recovery](Tests/InkfallCaptureTests/WatchdogTests.swift) |
 | Playback or cancellation | [macOS](adapters/say/SayStream.swift) and [ElevenLabs](adapters/elevenlabs/ElevenLabsStream.swift) | [Interruptions](Tests/InkfallSpeakerTests/SayTests.swift), [streaming](Tests/InkfallSpeakerTests/ElevenLabsTests.swift) and [audio lifecycle](Tests/InkfallSpeakerTests/PCMPlayerTests.swift) |

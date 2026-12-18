@@ -1,5 +1,7 @@
 import CoreAudio
 import Foundation
+@testable import InkfallCLI
+import Testing
 
 // Exercise the production classifier with output metadata only.
 private struct Hardware {
@@ -16,7 +18,7 @@ private struct Hardware {
         var snapshots = 0
         return HeadphoneOutput.current(for: 123) { id, selector, scope, qualifier in
             let list = selector == kAudioDevicePropertyStreams || selector == kAudioProcessPropertyDevices
-            precondition(scope == (list ? kAudioObjectPropertyScopeOutput : kAudioObjectPropertyScopeGlobal))
+            #expect(scope == (list ? kAudioObjectPropertyScopeOutput : kAudioObjectPropertyScopeGlobal))
             switch selector {
             case kAudioHardwarePropertyDefaultOutputDevice:
                 snapshots += 1
@@ -26,46 +28,47 @@ private struct Hardware {
             case kAudioDevicePropertyStreams: return streams
             case kAudioStreamPropertyTerminalType: return terminals[id].map { [$0] }
             case kAudioHardwarePropertyTranslatePIDToProcessObject:
-                precondition(qualifier == 123)
+                #expect(qualifier == 123)
                 return [30]
             case kAudioProcessPropertyPID: return [pid]
             case kAudioProcessPropertyIsRunningOutput: return [active]
             case kAudioProcessPropertyDevices: return outputs
-            default: fatalError("unexpected property")
+            default:
+                Issue.record("unexpected property \(selector)")
+                return nil
             }
         }
     }
 }
 
-@main
-enum HeadphoneTests {
-    static func main() {
+@Suite("Headphone Output Verification")
+struct HeadphoneTests {
+    @Test func classifier() {
         let expected = HeadphoneOutput(process: 30, device: 10, streams: [20])
         for transport in [kAudioDeviceTransportTypeBuiltIn, kAudioDeviceTransportTypeUSB,
                           kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE] {
             for terminal: UInt32 in [kAudioStreamTerminalTypeHeadphones, 0x0302, 0x0402] {
-                precondition(Hardware(terminals: [20: terminal], transport: transport).decision() == expected)
+                #expect(Hardware(terminals: [20: terminal], transport: transport).decision() == expected)
             }
             for terminal: UInt32 in [0, 0x0301, 0x0403, kAudioStreamTerminalTypeSpeaker,
                                      kAudioStreamTerminalTypeLine, kAudioStreamTerminalTypeHeadsetMicrophone] {
-                precondition(Hardware(terminals: [20: terminal], transport: transport).decision() == nil)
+                #expect(Hardware(terminals: [20: terminal], transport: transport).decision() == nil)
             }
         }
         for transport in [kAudioDeviceTransportTypeVirtual, kAudioDeviceTransportTypeAggregate,
                           kAudioDeviceTransportTypeUnknown, kAudioDeviceTransportTypeAirPlay] {
-            precondition(Hardware(transport: transport).decision() == nil)
+            #expect(Hardware(transport: transport).decision() == nil)
         }
-        precondition(Hardware(streams: [20, 21], terminals: [20: 0x0302, 21: 0x0301]).decision() == nil)
-        precondition(Hardware(streams: [20, 21], terminals: [20: 0x0302, 21: 0x0402]).decision() != nil)
+        #expect(Hardware(streams: [20, 21], terminals: [20: 0x0302, 21: 0x0301]).decision() == nil)
+        #expect(Hardware(streams: [20, 21], terminals: [20: 0x0302, 21: 0x0402]).decision() != nil)
         for ids: [UInt32]? in [nil, [], [0], [11], [10, 11]] {
-            precondition(Hardware(outputs: ids).decision() == nil)
-            precondition(Hardware(streams: ids).decision() == nil)
+            #expect(Hardware(outputs: ids).decision() == nil)
+            #expect(Hardware(streams: ids).decision() == nil)
         }
-        precondition(Hardware(terminals: [:]).decision() == nil)
-        precondition(Hardware(active: 0).decision() == nil)
-        precondition(Hardware(alive: 0).decision() == nil)
-        precondition(Hardware(pid: 999).decision() == nil)
-        precondition(Hardware(switched: true).decision() == nil)
-        print("Headphone route verification tests passed")
+        #expect(Hardware(terminals: [:]).decision() == nil)
+        #expect(Hardware(active: 0).decision() == nil)
+        #expect(Hardware(alive: 0).decision() == nil)
+        #expect(Hardware(pid: 999).decision() == nil)
+        #expect(Hardware(switched: true).decision() == nil)
     }
 }

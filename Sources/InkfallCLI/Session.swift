@@ -39,7 +39,7 @@ private struct Child {
     let process: Process
     private let exited = DispatchSemaphore(value: 0)
 
-    init(_ process: Process, onExit: @escaping (Process) -> Void) throws {
+    init(_ process: Process, onExit: @escaping @Sendable (Process) -> Void) throws {
         self.process = process
         process.terminationHandler = { [exited] child in
             exited.signal()
@@ -62,8 +62,9 @@ private struct Child {
     }
 }
 
-final class Session {
+final class Session: @unchecked Sendable {
     private let tools = Tools()
+    private let routeProvider: HeadphoneRouteProvider
     private var options: Options
     private var key = ""
     private var fallback: SpeechSelection?
@@ -86,7 +87,10 @@ final class Session {
     private let writer = DispatchQueue(label: "inkfall.speech")
     private let slots = DispatchSemaphore(value: 128)
 
-    init(options: Options) { self.options = options }
+    init(options: Options, routeProvider: HeadphoneRouteProvider = .system) {
+        self.options = options
+        self.routeProvider = routeProvider
+    }
 
     func start() throws {
         for number in [SIGINT, SIGTERM, SIGHUP] {
@@ -155,10 +159,10 @@ final class Session {
     }
 
     private var captureExit: Int32?
-    private var speechExit: Int32?
+    private var speakerExit: Int32?
 
     private func finishCLI() {
-        if let captureExit, let speechExit { exit(speechExit == 0 ? captureExit : speechExit) }
+        if let captureExit, let speakerExit { exit(speakerExit == 0 ? captureExit : speakerExit) }
     }
 
     private func startSpeaker(_ pipe: Pipe = Pipe()) throws {
@@ -174,13 +178,13 @@ final class Session {
         speaker = try Child(process) { child in
             guard self.speaker?.process === child else { return }
             if self.options.service {
-                self.playerFailed()
+                self.speakerFailed()
                 self.status()
             } else if child.terminationStatus != 0 {
                 self.shutdown(child.terminationStatus)
             } else {
                 self.speaker = nil
-                self.speechExit = child.terminationStatus
+                self.speakerExit = child.terminationStatus
                 self.finishCLI()
             }
         }
@@ -209,11 +213,11 @@ final class Session {
             // A changed or missing drop-in invalidates the menu's selection.
             throw error
         } catch {
-            playerFailed()
+            speakerFailed()
         }
     }
 
-    private func playerFailed() {
+    private func speakerFailed() {
         stopSpeaker()
         guard let fallback else { return shutdown(1, failure: "player_error") }
         // Consume the fallback before launch. Pending writes belong to the old
@@ -234,15 +238,15 @@ final class Session {
     }
 
     private func control(_ data: Data) throws {
-        let c = try JSONDecoder().decode(Control.self, from: data)
-        if c.type == "stop_speaking", capture != nil {
+        let command = try JSONDecoder().decode(Control.self, from: data)
+        if command.type == "stop_speaking", capture != nil {
             muteCurrentReply()
             return
         }
-        guard let selection = c.selection, let barge = c.barge_in else {
+        guard let selection = command.selection, let barge = command.barge_in else {
             throw Failure("Invalid menu settings.")
         }
-        fallback = try c.fallback_voice.map { voice in
+        fallback = try command.fallback_voice.map { voice in
             guard let local = SpeechEngine.say.select(voice: voice) else {
                 throw Failure("Invalid fallback voice.")
             }
@@ -250,16 +254,16 @@ final class Session {
         }
         bargeIn = barge
         let wasEnabled = voiceBargeIn
-        voiceBargeIn = barge && c.voice_barge_in == true && selection.engine.directory == nil
-        let mode = c.mode ?? "complete"
+        voiceBargeIn = barge && command.voice_barge_in == true && selection.engine.directory == nil
+        let mode = command.mode ?? "complete"
         // Toggling either interruption mode leaves both processes and the
         // current queue in place.
-        if options.selection != selection || options.mode != mode || key != (c.api_key ?? "") {
+        if options.selection != selection || options.mode != mode || key != (command.api_key ?? "") {
             stopSpeaker()
             reportFallback = false
             options.selection = selection
             options.mode = mode
-            key = c.api_key ?? ""
+            key = command.api_key ?? ""
             if !muted { try startMenuSpeaker() }
         }
         if capture == nil { try startCapture(Pipe()) }
@@ -308,15 +312,15 @@ final class Session {
             catch {
                 DispatchQueue.main.async {
                     guard self.input === input else { return }
-                    self.playerFailed()
+                    self.speakerFailed()
                     self.status()
                 }
             }
         }
     }
 
-    private func readLines(_ source: FileHandle, limit: Int, onEnd: @escaping () -> Void = {},
-                           receive: @escaping (Data) throws -> Void) {
+    private func readLines(_ source: FileHandle, limit: Int, onEnd: @escaping @Sendable () -> Void = {},
+                           receive: @escaping @Sendable (Data) throws -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             var pending = Data()
             do {
@@ -362,7 +366,7 @@ final class Session {
             return
         }
         guard route == nil else { return }
-        let watch = PlaybackRoute(pid: outputPID)
+        let watch = PlaybackRoute(pid: outputPID, provider: routeProvider)
         route = watch
         watch.start { [weak self, weak watch] verified in
             guard let self, let watch, self.route === watch else { return }

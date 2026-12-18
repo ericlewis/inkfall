@@ -12,8 +12,10 @@ capture in a prebuilt app. The v0.1.1 download is unchanged.
 - The menu uses Swift Observation for voice selection, previews and connection
   status. Forgetting the ElevenLabs key switches active playback to macOS
   even if the picker closes during deletion.
-- Run `make test` for the package and standalone process tests. The
-  separate voice meter experiment has been retired.
+- SwiftPM replaces Make. **⌘U** and `swift test` with Xcode selected run all
+  five package test targets. Standalone tools run the four non-menu targets.
+  [LLDB fixtures](docs/capture.md#verification) run separately against
+  disposable processes. The standalone voice meter experiment has been retired.
 
 ## [v0.1.1](https://github.com/ericlewis/inkfall/releases/tag/v0.1.1) · December 18, 2026
 

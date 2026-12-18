@@ -81,7 +81,7 @@ second, the watchdog terminates the helper. It never signals Skydive.
 
 ## What runs on your Mac
 
-The [Swift CLI](../cmd/inkfall/Main.swift) launches a separate Swift helper.
+The [Swift CLI](../Sources/InkfallCLI/CLI.swift) launches a separate Swift helper.
 It calls LLDB’s public SB API directly through Swift C++ interoperability.
 The [headers](../vendor/lldb/README.md) are build inputs. Apple’s developer
 tools supply the LLDB framework, which loads its own Python runtime. Inkfall ships no
@@ -98,7 +98,7 @@ the menu retrieves the key from Keychain before starting capture. It
 reuses that key in memory while ElevenLabs stays selected. If Keychain
 access fails, Inkfall uses the configured macOS fallback or stays
 disconnected if fallback is off.
-Once the player is ready to configure, the app starts a private [Swift service](../cmd/inkfall/Session.swift)
+Once the player is ready to configure, the app starts a private [Swift service](../Sources/InkfallCLI/Session.swift)
 for the selected PID. The app sends settings over stdin and receives status
 over stdout. No listening port, login item or system service is installed.
 
@@ -242,7 +242,7 @@ Run the [offline checks](../CONTRIBUTING.md#build-and-test) from the
 repository root with Command Line Tools or Xcode selected.
 
 ```sh
-make test
+swift test
 ./adapters/cloud/test.sh
 ```
 

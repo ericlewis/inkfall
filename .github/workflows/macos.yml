@@ -33,7 +33,7 @@ jobs:
             echo '{"type":"assistant_response","id":"c1","text":"Select Sound."}' |
               .build/Inkfall.app/Contents/Helpers/inkfall --stdin --tts "$voice" --dry-run
           done
-      - name: Run package and process tests
-        run: make -j 3 test
+      - name: Run SwiftPM test suite without attaching a debugger
+        run: /usr/bin/xcrun swift test
       - name: Test cloud adapters with simulated providers
         run: ./adapters/cloud/test.sh
