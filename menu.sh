@@ -43,6 +43,7 @@ check_destination() {
 check_destination
 if [[ ${1:-} != --xcode ]]; then
     /usr/bin/xcrun swift build -c release --product InkfallMenu
+    /usr/bin/xcrun swift build -c release --product InkfallCapture
     products=$(/usr/bin/xcrun swift build -c release --show-bin-path)
 fi
 mkdir -p "$output"

@@ -97,8 +97,6 @@ let package = Package(
             sources: ["VocaStream.swift"]
         ),
         .target(name: "InkfallCaptureCore"),
-        // Executable dependencies build alongside their callers. Each helper
-        // runs in its own process and only the LLDB targets link LLDB.
         .executableTarget(name: "InkfallWatchdog"),
         .target(
             name: "InkfallCaptureLLDB",
@@ -126,12 +124,11 @@ let package = Package(
             name: "InkfallCLI",
             dependencies: ["InkfallCore"]
         ),
+        // Build capture separately in the launchers and Xcode schemes.
+        // A target dependency here also links LLDB into the CLI and menu.
         .executableTarget(
             name: "inkfall",
-            dependencies: [
-                "InkfallCLI", "InkfallCore", "InkfallCapture", "SaySpeaker",
-                "ElevenLabsSpeaker",
-            ]
+            dependencies: ["InkfallCLI", "InkfallCore", "SaySpeaker", "ElevenLabsSpeaker"]
         ),
         // Test support and fixture executables (not distributed).
         .target(

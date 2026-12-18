@@ -6,6 +6,21 @@ unset ELEVENLABS_API_KEY OPENAI_API_KEY OPENROUTER_API_KEY HF_TOKEN
 scratch=$(mktemp -d)
 trap 'rm -r -- "$scratch"' EXIT
 
+# The CLI must start for --stdin even if neither developer toolchain is installed.
+verify_executables() {
+    local contents="$1/Contents" binary linked
+    for binary in "$contents/MacOS/Inkfall" "$contents"/Helpers/{inkfall,InkfallCapture,InkfallWatchdog,SaySpeaker,ElevenLabsSpeaker}; do
+        test -x "$binary"
+        linked=$(xcrun otool -L "$binary")
+        if [[ $binary == */InkfallCapture ]]; then
+            [[ $linked == *LLDB.framework/* ]] || { echo "Missing LLDB in $binary" >&2; return 1; }
+        elif [[ $linked == *LLDB.framework/* ]]; then
+            echo "Unexpected LLDB dependency in $binary" >&2
+            return 1
+        fi
+    done
+}
+
 echo "Check Swift formatting"
 swift package --allow-writing-to-package-directory format
 git diff --exit-code -- '*.swift'
@@ -27,6 +42,7 @@ fi
 
 echo "Verify both local apps and exercise the bundled voices without playback"
 for app in .build/Inkfall.app .build/xcode/Inkfall.app; do
+    verify_executables "$app"
     codesign --verify --deep --strict "$app"
     test -s "$app/Contents/Resources/Assets.car"
     test -s "$app/Contents/Resources/Inkfall.icns"
@@ -43,10 +59,7 @@ xcodebuild -quiet -project Xcode/Inkfall.xcodeproj -scheme Inkfall \
     -destination "generic/platform=macOS" -derivedDataPath "$scratch/Native" \
     -archivePath "$archive" CODE_SIGNING_ALLOWED=NO archive
 app="$archive/Products/Applications/Inkfall.app"
-test -x "$app/Contents/MacOS/Inkfall"
-for helper in inkfall InkfallCapture InkfallWatchdog SaySpeaker ElevenLabsSpeaker; do
-    test -x "$app/Contents/Helpers/$helper"
-done
+verify_executables "$app"
 "$app/Contents/Helpers/inkfall" --help
 
 echo "Test SwiftPM targets and cloud speech with simulated providers"
