@@ -71,6 +71,13 @@ let package = Package(
         .library(name: "InkfallMenuKit", targets: ["InkfallMenuKit"])
     ],
     targets: [
+        .plugin(
+            name: "Format",
+            capability: .command(
+                intent: .custom(verb: "format", description: "Format Inkfall’s Swift sources"),
+                permissions: [.writeToPackageDirectory(reason: "Format the manifest, plug-ins, sources, adapters and tests in place.")]
+            )
+        ),
         .target(name: "InkfallCore"),
         .target(
             name: "VocaStream",

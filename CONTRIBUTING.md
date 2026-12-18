@@ -129,6 +129,28 @@ run `./adapters/voca/test.sh` for silent synthesis checks across all eight
 voices on both models. Rebuild the app you use with `./menu.sh --build`
 or the **Inkfall App** scheme to bundle the models.
 
+## Format Swift
+
+From the repository root, run the [SwiftPM command](Plugins/Format/Format.swift).
+
+```sh
+swift package format
+```
+
+Approve the package write prompt to format the manifest, plug-ins, sources,
+tests and adapters in place. The command uses the selected toolchain’s
+`swift-format` and the [repository configuration](.swift-format). Commit
+only the changes you intend to include. Builds and Git hooks leave source
+files alone.
+
+CI runs the same command in a clean checkout and fails on a diff. To
+reproduce that check locally, start with a clean working tree.
+
+```sh
+swift package --allow-writing-to-package-directory format
+git diff --exit-code -- '*.swift'
+```
+
 ## Find the code
 
 | If you’re changing | Start here | Useful test |
