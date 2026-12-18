@@ -59,7 +59,8 @@ trap cleanup EXIT
 contents="$stage/Inkfall.app/Contents"
 mkdir -p "$contents"/{MacOS,Helpers,Resources}
 cp menu/Info.plist "$contents/"
-cp "$products/InkfallMenu" "$contents/MacOS/Inkfall"
+/usr/bin/ditto --arch arm64 "$products/InkfallMenu" "$contents/MacOS/Inkfall"
+test -x "$contents/MacOS/Inkfall"
 root=$(pwd -P)
 min_macos=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' menu/Info.plist)
 if ! icon_log=$(

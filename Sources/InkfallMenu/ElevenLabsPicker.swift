@@ -117,8 +117,7 @@ struct ElevenLabsPicker: View {
                     .disabled(!hasKey || isLoading || SpeechEngine.elevenLabs.select(voice: voiceID) == nil)
             }
         }
-        .textFieldStyle(.bordered)
-        .textInputBorderShape(.roundedRectangle)
+        .pickerFieldStyle()
         .controlSize(.regular)
         .task {
             do { saved = try await ElevenLabsKeychain.shared.contains() } catch { message = error.localizedDescription }
@@ -143,7 +142,7 @@ struct ElevenLabsPicker: View {
         let matches = voices.filter { $0.matches(query) }
         return VStack(alignment: .leading, spacing: 6) {
             TextField("Search by name, language, accent or ID", text: $query)
-                .textInputBorderShape(.capsule)
+                .searchFieldBorder()
                 .focused($searchFocused)
                 .onChange(of: query) { _, newQuery in
                     if let selected, !selected.matches(newQuery) { self.selected = nil }
@@ -318,5 +317,26 @@ private struct VoiceRow: View {
             isSelected ? Color.accentColor.opacity(0.12) : .clear,
             in: .rect(corners: .concentric(minimum: 6), isUniform: true)
         )
+    }
+}
+
+extension View {
+    @ViewBuilder
+    fileprivate func pickerFieldStyle() -> some View {
+        if #available(macOS 27.0, *) {
+            textFieldStyle(.bordered)
+                .textInputBorderShape(.roundedRectangle)
+        } else {
+            textFieldStyle(.roundedBorder)
+        }
+    }
+
+    @ViewBuilder
+    fileprivate func searchFieldBorder() -> some View {
+        if #available(macOS 27.0, *) {
+            textInputBorderShape(.capsule)
+        } else {
+            self
+        }
     }
 }

@@ -16,13 +16,15 @@ if [[ ${EXPANDED_CODE_SIGN_IDENTITY_NAME:-} == "Developer ID Application:"* ]]; 
     sign+=(--timestamp)
 fi
 
-# install and codesign create temporary siblings. Only the finished file
-# belongs at the output path declared to the Xcode script sandbox.
+# Xcode may build universal SwiftPM products even for the arm64 app. Copy
+# only the supported slice and sign it before moving it into the sandboxed
+# build phase's declared output path.
 stage=$(mktemp -d)
 trap 'rm -r -- "$stage"' EXIT
 install_helper() {
     local file="$stage/${2##*/}"
-    /usr/bin/install -S -m 755 "$1" "$file"
+    /usr/bin/ditto --arch arm64 "$1" "$file"
+    chmod 755 "$file"
     "${sign[@]}" "$file"
     mv -f "$file" "$2"
 }

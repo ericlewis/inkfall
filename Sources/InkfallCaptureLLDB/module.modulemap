@@ -1,5 +1,6 @@
 module LLDBPublic [system] {
   requires cplusplus
   header "LLDB.h"
+  link framework "LLDB"
   export *
 }

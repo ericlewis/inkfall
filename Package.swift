@@ -36,14 +36,15 @@ let lldbSwiftSettings: [SwiftSetting] = [
     ]),
 ]
 
+// Xcode can build both architectures for SwiftPM dependencies of an arm64
+// app. LLDBPublic links the framework only in the slice that imports it.
 let lldbLinkerSettings: [LinkerSetting] = [
-    .linkedFramework("LLDB"),
     .unsafeFlags(
         ["-F", frameworks[0]]
             + frameworks.flatMap {
                 ["-Xlinker", "-rpath", "-Xlinker", $0]
             }
-    ),
+    )
 ]
 
 // The standalone tools ship the SwiftUI SDK without the State macro plug-in.
@@ -69,7 +70,7 @@ let menuTargets: [Target] =
 
 let package = Package(
     name: "Inkfall",
-    platforms: [.macOS(.v27)],
+    platforms: [.macOS(.v26)],
     products: useStandalone
         ? []
         : [
