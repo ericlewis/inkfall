@@ -402,7 +402,7 @@ final class MenuModel {
     }
 
     func useEngine(
-        _ engine: SpeechEngine, model: String?, voice: String, speed: Double? = nil,
+        _ engine: SpeechEngine, model: String? = nil, voice: String? = nil, speed: Double? = nil,
         settings: [String: String]? = nil
     ) {
         let same = selection.engine == engine

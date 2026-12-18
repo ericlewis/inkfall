@@ -320,20 +320,7 @@ private struct VoiceMenu: View {
 
     var body: some View {
         Menu {
-            voiceToggle("System Default", engine: .say, voice: "") {
-                model.macVoice = ""
-            }
-            Menu("Mac Voices") {
-                ForEach(model.macVoiceGroups) { group in
-                    Menu(group.language) {
-                        ForEach(group.voices) { voice in
-                            voiceToggle("\(voice.name) · \(voice.locale)", engine: .say, voice: voice.name) {
-                                model.macVoice = voice.name
-                            }
-                        }
-                    }
-                }
-            }
+            macVoiceChoices
             let bundled = model.additionalEngines.filter { $0.directory == nil }
             if !bundled.isEmpty {
                 Section("Local Models") {
@@ -365,12 +352,7 @@ private struct VoiceMenu: View {
                 onEditElevenLabs()
             }
             Button("Open Adapters Folder…") {
-                do {
-                    try FileManager.default.createDirectory(at: AdapterCatalog.root, withIntermediateDirectories: true)
-                    openURL(AdapterCatalog.root) { accepted in
-                        if !accepted { onFolderError() }
-                    }
-                } catch { onFolderError() }
+                openAdaptersFolder()
             }
         } label: {
             Text(verbatim: model.selectedVoice)
@@ -388,7 +370,34 @@ private struct VoiceMenu: View {
         .padding(.vertical, 8)
     }
 
-    private func select(_ engine: SpeechEngine, modelID: String?, voice: String) {
+    @ContentBuilder
+    private var macVoiceChoices: some View {
+        voiceToggle("System Default", engine: .say, voice: "") {
+            model.macVoice = ""
+        }
+        Menu("Mac Voices") {
+            ForEach(model.macVoiceGroups) { group in
+                Menu(group.language) {
+                    ForEach(group.voices) { voice in
+                        voiceToggle("\(voice.name) · \(voice.locale)", engine: .say, voice: voice.name) {
+                            model.macVoice = voice.name
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func openAdaptersFolder() {
+        do {
+            try FileManager.default.createDirectory(at: AdapterCatalog.root, withIntermediateDirectories: true)
+            openURL(AdapterCatalog.root) { accepted in
+                if !accepted { onFolderError() }
+            }
+        } catch { onFolderError() }
+    }
+
+    private func select(_ engine: SpeechEngine, modelID: String?, voice: String? = nil) {
         let speed = model.selection.engine == engine ? model.selection.speed : nil
         model.useEngine(engine, model: modelID, voice: voice, speed: speed)
     }
@@ -397,7 +406,7 @@ private struct VoiceMenu: View {
     private func voiceChoices(_ engine: SpeechEngine, modelID: String?) -> some View {
         if engine.voices.isEmpty {
             voiceToggle("Use default voice", engine: engine, modelID: modelID, voice: "") {
-                select(engine, modelID: modelID, voice: "")
+                select(engine, modelID: modelID)
             }
         } else {
             ForEach(engine.voices) { voice in

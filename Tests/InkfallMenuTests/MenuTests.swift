@@ -248,7 +248,12 @@ struct MenuTests {
             """#
         try Data(manifest.utf8).write(to: dir.appendingPathComponent("adapter.json"))
         voca.refreshAdapters()
-        voca.useEngine(voca.additionalEngines.first { $0.id == "demo" }!, model: nil, voice: "two", speed: 1.2)
+        let demo = try #require(voca.additionalEngines.first { $0.id == "demo" })
+        #expect(demo.available(in: harness.helpers))
+        voca.useEngine(demo)
+        #expect(voca.selectedVoice == "First")
+        #expect(voca.selection.arguments == ["--voice", "one", "--option", "tone=warm"])
+        voca.useEngine(demo, voice: "two", speed: 1.2)
         voca.setOption("tone", value: "soft")
         voca.setStreaming(true)
         let restored = harness.makeModel()

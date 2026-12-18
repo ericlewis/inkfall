@@ -84,11 +84,11 @@ final class ElevenLabsPreview {
     }
 }
 
-private final class SamplePlayer: NSObject, AVAudioPlayerDelegate, @unchecked Sendable {
+@MainActor
+private final class SamplePlayer: NSObject, AVAudioPlayerDelegate {
     private let player: AVAudioPlayer
     private let completion: @MainActor (Bool) -> Void
 
-    @MainActor
     private init(data: Data, completion: @escaping @MainActor (Bool) -> Void) throws {
         self.player = try AVAudioPlayer(data: data)
         self.completion = completion
@@ -96,7 +96,6 @@ private final class SamplePlayer: NSObject, AVAudioPlayerDelegate, @unchecked Se
         player.delegate = self
     }
 
-    @MainActor
     static func start(_ data: Data, completion: @escaping @MainActor (Bool) -> Void) throws -> () -> Void {
         let clip = try SamplePlayer(data: data, completion: completion)
         guard clip.player.play() else { throw CocoaError(.fileReadCorruptFile) }
@@ -107,11 +106,11 @@ private final class SamplePlayer: NSObject, AVAudioPlayerDelegate, @unchecked Se
         }
     }
 
-    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        DispatchQueue.main.async { MainActor.assumeIsolated { self.completion(flag) } }
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in self.completion(flag) }
     }
 
-    func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
-        DispatchQueue.main.async { MainActor.assumeIsolated { self.completion(false) } }
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        Task { @MainActor in self.completion(false) }
     }
 }
