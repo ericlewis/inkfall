@@ -160,10 +160,30 @@ import Foundation
         init(_ value: Value) { self.value = value }
     }
 
-    private func line(_ file: FileHandle, timeout: Int32 = 5000) throws -> String {
+    private func expect(
+        _ line: String, from file: FileHandle, during phase: String, timeout: Int32 = 5000
+    ) throws {
+        // The stall test delivers SIGUSR1. An interrupted wait must neither
+        // count as a timeout nor start a fresh timeout.
+        let deadline = DispatchTime.now() + .milliseconds(Int(timeout))
         var pollfd = pollfd(fd: file.fileDescriptor, events: Int16(POLLIN), revents: 0)
-        guard poll(&pollfd, 1, timeout) > 0 else { throw CaptureError("fixture timed out") }
-        return String(decoding: file.availableData, as: UTF8.self)
+        while true {
+            let now = DispatchTime.now()
+            guard now < deadline else { break }
+            let remaining = deadline.uptimeNanoseconds - now.uptimeNanoseconds
+            let result = poll(&pollfd, 1, Int32((remaining + 999_999) / 1_000_000))
+            if result == 0 { break }
+            if result < 0 {
+                if errno == EINTR { continue }
+                let reason = String(cString: strerror(errno))
+                throw CaptureError("fixture poll failed during \(phase): \(reason)")
+            }
+            guard file.availableData == Data(line.utf8) else {
+                throw CaptureError("unexpected fixture reply during \(phase)")
+            }
+            return
+        }
+        throw CaptureError("fixture timed out during \(phase)")
     }
 
     private let defaultModes = [
@@ -176,6 +196,8 @@ import Foundation
     @main
     enum DebuggerTests {
         static func main() {
+            // Match InkfallCapture so a closed pipe surfaces as a write error.
+            signal(SIGPIPE, SIG_IGN)
             let modes = CommandLine.arguments.count > 1 ? Array(CommandLine.arguments.dropFirst()) : defaultModes
             do {
                 if let invalid = modes.first(where: { $0 != "livekit" && !defaultModes.contains($0) }) {
@@ -240,9 +262,7 @@ import Foundation
             defer { if child.isRunning { kill(child.processIdentifier, SIGKILL) } }
             let reader = output.fileHandleForReading
             let writer = input.fileHandleForWriting
-            guard try line(reader) == "READY\n" else { throw CaptureError("fixture failed to start") }
-            let watchdog = try Watchdog(target: child.processIdentifier)
-            defer { watchdog.stop() }
+            try expect("READY\n", from: reader, during: "child startup")
             let io = TestIO(mode)
             let voice = mode.hasPrefix("voice")
             let playback = Pipe()
@@ -294,24 +314,40 @@ import Foundation
             signalSource.resume()
             defer { signalSource.cancel() }
             let control = DispatchGroup()
+            let callbackError = MutableBox<Error?>(nil)
             let exercise = !["watchdog", "setup", "cancel", "preflight", "unarmed"].contains(mode)
             if exercise {
                 DispatchQueue.global().async(group: control) {
-                    guard io.start.wait(timeout: .now() + 8) == .success else { return }
+                    defer {
+                        io.released.leave()
+                        pipeline.cancel()
+                    }
+                    guard io.start.wait(timeout: .now() + 8) == .success else {
+                        pipeline.fail("fixture timed out waiting for debugger readiness")
+                        return
+                    }
                     if mode == "idle" { sleep(6) }
-                    try! writer.write(contentsOf: Data(((voice ? mode : "send") + "\n").utf8))
-                    let done = try? line(reader, timeout: mode == "stall" ? 10000 : 5000)
-                    precondition(done == "DONE\n", "child blocked during callbacks")
+                    do {
+                        try writer.write(contentsOf: Data(((voice ? mode : "send") + "\n").utf8))
+                        try expect("DONE\n", from: reader, during: "callbacks", timeout: mode == "stall" ? 10000 : 5000)
+                    } catch {
+                        // An expected pipeline error must not mask a failed callback.
+                        callbackError.value = error
+                        pipeline.fail(error.localizedDescription)
+                        return
+                    }
                     if mode == "sinks" {
                         precondition(io.outputBlocked.wait(timeout: .now() + 2) == .success)
                         precondition(io.traceBlocked.wait(timeout: .now() + 2) == .success)
                     }
-                    io.released.leave()
-                    pipeline.cancel()
                 }
             }
             var checks = 0
             do {
+                // Match DebugSession.run. Once LLDB detaches there are no
+                // more progress pulses, including during the resume check.
+                let watchdog = try Watchdog(target: child.processIdentifier)
+                defer { watchdog.stop() }
                 try session.test(
                     child: child, sites: locations,
                     alive: {
@@ -326,6 +362,7 @@ import Foundation
             } catch { pipeline.fail(error.localizedDescription) }
             try pipeline.finishChecking(mode: mode)
             precondition(control.wait(timeout: .now() + 10) == .success)
+            if let error = callbackError.value { throw error }
             let logs = io.logs.joined()
             if mode == "stall" {
                 precondition(stallDetected.value && logs.contains("count=1 "))
@@ -378,7 +415,7 @@ import Foundation
             }
             // A detached child can complete all callbacks again without LLDB.
             try writer.write(contentsOf: Data("send\n".utf8))
-            guard try line(reader) == "DONE\n" else { throw CaptureError("fixture failed to resume") }
+            try expect("DONE\n", from: reader, during: "post-detach resume")
             try writer.write(contentsOf: Data("exit\n".utf8))
             precondition(exited.wait(timeout: .now() + 3) == .success && child.terminationStatus == 0)
             let report = io.logs.first { $0.contains("breakpoint handling") } ?? ""
