@@ -29,3 +29,5 @@ jobs:
           done
       - name: Run Swift tests without attaching a debugger
         run: make -j 3 test
+      - name: Test cloud adapters with simulated providers
+        run: ./adapters/cloud/test.sh
