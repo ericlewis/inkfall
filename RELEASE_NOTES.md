@@ -1,10 +1,22 @@
-# Experimental release candidate
+# Inkfall · Experimental release candidate
 
-These notes are a draft for the private `inkfall` repository. No release has
-been tagged or published.
+**Unreleased.** [Build from source](README.md#quick-start) to try the menu
+app or CLI. Inkfall is available under the [MIT license](LICENSE).
 
 ## What it does
 
+- Adds a SwiftUI menu bar app with local voice selection, optional
+  ElevenLabs playback, a barge-in switch, and **Stop Speaking**. Build it
+  with `./menu.sh` on Apple silicon with Xcode 27. The deployment target
+  is macOS 14. Building from source requires a Mac that can run
+  [Xcode 27](https://developer.apple.com/xcode/system-requirements).
+- Watches for Skydive opening and closing. Auto-connect is opt-in. The menu
+  remembers the two switches and the local voice. Cloud settings last only
+  for the current app session.
+- Replaces the Bash playback pipeline with a compiled Swift CLI. The menu
+  runs the same CLI as a private child service. Changing voices replaces
+  the player without reattaching. Xcode’s LLDB Python bindings and the
+  Python controller for macOS `say` remain in use.
 - Captures decrypted Skydive data-channel events from the inspected build,
   selects completed `computer.ink` / `text1` commands, and writes their text as
   JSON Lines. It does not use OCR or modify Skydive.app.
@@ -19,10 +31,18 @@ been tagged or published.
   independent consumers. The local macOS `say` adapter and optional
   ElevenLabs adapter also accept JSON Lines directly with `--stdin`.
 - Emits a text-free `request_started` event when a new typed or spoken task is
-  registered. Both adapters use it to stop active speech and clear queued lines.
+  registered. Both adapters interrupt active and queued playback by default.
+  Use `--no-barge-in` or turn off **Barge-in** in the menu to let it finish.
+  The JSON Lines stream is unchanged.
 
 ## Validation
 
+- Silent tests cover both playback preferences, changing voices during a
+  session, silencing a reply until the next request, workspace launch and
+  exit events, and cleanup when either menu pipe closes.
+- The locally signed app passed signature verification. Both bundled
+  adapters accepted sample JSON Lines with `--stdin --dry-run`. The README
+  shows the SwiftUI menu rendered with example state.
 - A controlled on-screen reply, “This is tap test seven.”, matched the captured
   `assistant_response` text exactly. The local speech consumer accepted one
   utterance in a live dry run; the tap detached and Skydive resumed.
@@ -59,18 +79,17 @@ been tagged or published.
 - LLDB can pause Skydive. An early prototype froze the app. The independent
   watchdog ends the tap if Skydive stays stopped for five seconds. Shorter
   pauses are still possible.
-- `text1` can draw labels as well as reply cards. The JSONL event is a completed
-  visible text command, not a guaranteed semantic final assistant turn.
+- One `text1` command can represent just part of an answer. An annotation
+  drawn with the same command can also appear in the JSON Lines stream.
 - `--mode stream` currently divides verified text into speech chunks after
   `ready`; it has not been shown to start speech while Skydive is still
   generating the visible text.
-- Live ElevenLabs playback remains unverified. When selected, the adapter sends
-  completed lines to ElevenLabs using an API key from the environment.
-- Voice-onset barge-in is not included. Skydive's inbound event model has no
-  dedicated voice-onset case; `request_started` occurs when a new task is
-  registered, after speech begins. Commands active at the boundary are
-  suppressed, but a later command has no task link and might still contain
-  text from the previous request.
-  Ctrl-C stops the entire pipeline.
+- Live ElevenLabs playback remains unverified. The optional adapter sends
+  completed lines to ElevenLabs. The menu holds the key in memory for the
+  current session. Terminal users supply `ELEVENLABS_API_KEY`.
+- Barge-in depends on Skydive registering a new task, which happens after
+  speech begins. Capture discards unfinished lines at that point regardless
+  of the playback preference. A later command carries no task ID and could
+  still contain text from the previous request.
 
-Before tagging, run the checks in [README.md](README.md).
+Before tagging, run the [verification steps](docs/capture.md#verification).
