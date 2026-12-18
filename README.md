@@ -109,7 +109,7 @@ ElevenLabs or drop-in voice once so Inkfall can remember it next time.
 | **Speed** | Appears for engines with speed control. Voca supports 0.8× to 1.5×. A change stops current playback and applies to the next line. |
 | **Options → Configure** | Choose **Stream chunks** or a setting the selected adapter provides. Changing an option restarts the player and keeps capture connected. |
 | **Barge-in** | On by default for supported players. A new request stops speech and clears queued lines. Changing this switch leaves the current playback alone. |
-| **Voice barge-in** | Experimental, off by default. Stop a built-in voice earlier when Skydive’s orb detects speech. Inkfall never opens the microphone. |
+| **Voice barge-in** | Experimental, off by default. With verified headphones, a built-in voice can stop as soon as Skydive’s orb detects sustained speech. Inkfall never opens the microphone. |
 | **Stop Speaking** | Silence the rest of this reply. Speech resumes with the next request, even if barge-in is off. |
 | **Auto-connect** | Off by default. Enable it to connect when one Skydive instance is running. Inkfall disconnects when that instance quits. |
 | **Show beside Skydive** | Off by default. Click the waveform beside the input bar to open Inkfall’s controls, even while a reply is playing. |
@@ -137,16 +137,16 @@ If the edge stays unavailable, it leaves room for the expanded field.
 The button hides when the panel disappears or neither side has room.
 
 **Barge-in** interrupts when Skydive registers a typed or spoken request.
-To try stopping sooner, turn on **Voice barge-in** and keep Skydive’s
-Listening orb visible. During playback, Inkfall checks for a new, sustained
-speech signal from the orb. If the flag is high as playback begins,
-Inkfall waits for a new request. This fallback also covers a hidden
-orb or a missed signal.
+On speakers, that’s the only automatic stop, even with **Voice barge-in** on.
 
-The orb can react to other sounds, including speaker output. If speech
-cuts off unexpectedly, turn off **Voice barge-in** and leave **Barge-in**
-on. The voice switch resets when you quit or turn off **Barge-in**.
-Drop-ins and the standalone CLI use request events only.
+To try an earlier stop, connect headphones, enable **Voice barge-in**
+and keep Skydive’s Listening orb visible. Inkfall checks where the player
+is sending audio. If macOS can’t confirm headphones, the output changes
+or the orb misses speech, the next request still interrupts. Some headsets
+report a generic output and use request stops only.
+
+The voice switch resets when you quit or turn off **Barge-in**. Drop-ins
+and the standalone CLI use request events only.
 [How voice interruption works](docs/mic-barge-in.md)
 
 If several copies of Skydive are open, **Connect** lets you pick a process.

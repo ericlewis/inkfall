@@ -1,12 +1,14 @@
 import Foundation
 
-// A private menu-service pipe carries these two fixed messages only.
+// A private menu-service pipe carries playback transitions. macOS say
+// runs in a child, so report that child's PID for output verification.
 enum PlaybackSignal {
     private static let enabled = ProcessInfo.processInfo.environment["INKFALL_PLAYBACK_EVENTS"] == "1"
 
-    static func set(_ active: Bool) {
+    static func set(_ active: Bool, child: pid_t? = nil) {
         guard enabled else { return }
-        try? FileHandle.standardOutput.write(contentsOf: Data((active ? "speaking\n" : "quiet\n").utf8))
+        let started = child.map { "speaking:\($0)" } ?? "speaking"
+        try? FileHandle.standardOutput.write(contentsOf: Data((active ? started + "\n" : "quiet\n").utf8))
     }
 }
 

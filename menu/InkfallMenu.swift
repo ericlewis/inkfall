@@ -71,8 +71,8 @@ struct InkfallMenu: View {
             row("person.wave.2", "Voice barge-in", model.voiceDetail) {
                 Toggle("Voice barge-in", isOn: model.canUseVoiceBargeIn ? $model.voiceBargeIn : .constant(false))
                     .labelsHidden().disabled(!model.canUseVoiceBargeIn)
-                    .accessibilityHint("Uses Skydive’s orb while audio plays. New requests still interrupt.")
-                    .help("Experimental. Uses Skydive’s speaking indicator for this launch. Inkfall never opens the microphone.")
+                    .accessibilityHint("Early stops require verified headphones. Speakers use new requests.")
+                    .help("Experimental, for this launch. Use Skydive’s speaking indicator with verified headphones. Speakers and unknown outputs wait for a new request.")
             }
             Divider().padding(.leading, 36)
             row("link", "Auto-connect", "Connect when Skydive opens") {

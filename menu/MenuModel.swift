@@ -45,7 +45,7 @@ final class MenuModel: ObservableObject {
         if !bargeIn { return "Turn on Barge-in first" }
         if !voiceAvailable { return "Unavailable · Request stops only" }
         if !canUseVoiceBargeIn { return "Requires a built-in voice" }
-        return "Stop when Skydive hears you"
+        return "Verified headphones only"
     }
     @Published var localVoice: String {
         didSet {

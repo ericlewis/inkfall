@@ -6,7 +6,8 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 ## What it does
 
 - Replaces the menu’s microphone experiment with optional **Voice barge-in**.
-  Inkfall uses Skydive’s speaking indicator during built-in playback.
+  Inkfall uses Skydive’s speaking indicator only when the built-in player
+  is on verified headphones. Speakers and unknown routes use request stops.
   It no longer starts an input device or holds audio for detector setup.
   The switch starts off on each launch. Request stops stay on by default.
 
@@ -98,8 +99,11 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 - The first live ElevenLabs check on Mac speakers stopped the second
   line with no deliberate interruption. The revised detector requires two
   low readings at least 450 ms apart before accepting speech. It rejects
-  that false stop in replay. Deliberate voice-triggered stopping and
-  speaker echo rejection still need live verification.
+  that false stop in replay. The current version also blocks the early
+  signal on speakers. A read-only check identified the Mac’s speaker
+  output. Simulations covered headphone playback, mixed routes, an
+  unplug and a missing change notification. A deliberate early stop
+  on physical headphones still needs live verification.
 - The cloud tests use fake credentials, HTTP responses, WebSocket events
   and audio sinks. They exercise connection reuse, interruption, stale
   callbacks, provider errors and disposable installs. Public catalog
@@ -226,7 +230,8 @@ standalone ElevenLabs check used simulated input.
 - The ElevenLabs player sends completed lines to its API. The menu can
   reuse the key saved in Keychain. Terminal users supply `ELEVENLABS_API_KEY`.
 - Ordinary barge-in waits for Skydive to register a new task. Voice
-  barge-in depends on the orb and may respond to speaker output.
+  barge-in needs a verified headphone route and a visible orb. Background
+  speech can still trigger it.
   Capture discards unfinished lines on a new task regardless
   of the playback preference. A later command carries no task ID and could
   still contain text from the previous request.

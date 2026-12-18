@@ -1,6 +1,6 @@
 # Skydive voice meter study
 
-**The orb reacted to both spoken questions in a silent test.** The menu now offers [Voice barge-in](../../docs/mic-barge-in.md) for built-in playback. This study checks its discovery and interruption rules offline.
+**The orb reacted to both spoken questions in a silent test.** The menu offers [Voice barge-in](../../docs/mic-barge-in.md) for built-in voices on verified headphones. This study checks discovery and signal timing offline.
 
 ## What the signed app contains
 
@@ -43,4 +43,4 @@ The script runs only the small [fixture](Fixture.c) under LLDB. It emits eight p
 
 ## Remaining checks
 
-Compare the timing of a confirmed stop and the next `spoken_summary`. Test playback alone, ambient noise and deliberate interruptions through speakers and headphones. A visual update alone must never cancel speech. Keep ordinary request events available whenever the orb cannot provide a fresh flag.
+On physical headphones, compare the timing of a confirmed stop and the next `spoken_summary`. Check playback alone, ambient noise and deliberate interruptions. On speakers, only a real request should interrupt playback.

@@ -215,7 +215,7 @@ final class SayStream {
             return completion(.failure(SpeechError("Could not launch macOS speech.")))
         }
         active = process
-        PlaybackSignal.set(true)
+        PlaybackSignal.set(true, child: process.processIdentifier)
         cancelled = false
         done.enter()
         DispatchQueue.global(qos: .userInitiated).async {

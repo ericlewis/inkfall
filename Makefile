@@ -48,12 +48,16 @@ test-livekit: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 	@$(BUILD)/DebuggerTests livekit
 
 TESTS = AdapterTests DiscoveryTests EventTests SentenceStudyTests LauncherTests SayTests ElevenLabsTests ElevenLabsVoicesTests ElevenLabsKeychainTests VoiceTests SkydiveBarTests MonitorTests MenuTests WatchdogTests
-TESTS += ElevenLabsPreviewTests SkydiveCompanionTests PCMPlayerTests
+TESTS += ElevenLabsPreviewTests SkydiveCompanionTests PCMPlayerTests HeadphoneTests
 TEST_BINS = $(addprefix $(BUILD)/,$(TESTS))
 $(TEST_BINS): $(BUILD)/%: tests/%.swift Makefile
 	$(call compile,-warnings-as-errors)
 $(BUILD)/AdapterTests: $(ENGINES)
-$(BUILD)/LauncherTests: $(ENGINES)
+$(BUILD)/HeadphoneTests: cmd/inkfall/HeadphoneOutput.swift
+$(BUILD)/MockVoiceService: cmd/inkfall/Main.swift cmd/inkfall/Options.swift cmd/inkfall/Session.swift \
+  cmd/inkfall/PlaybackRoute.swift tests/mock_headphones.swift menu/LocalVoice.swift $(ENGINES) Makefile
+	$(call compile,-warnings-as-errors)
+$(BUILD)/LauncherTests: $(ENGINES) $(BUILD)/MockVoiceService
 $(BUILD)/DiscoveryTests: capture/Discovery.swift capture/Verification.swift capture/VoiceWindow.swift
 $(BUILD)/EventTests $(BUILD)/SentenceStudyTests: capture/Events.swift capture/Trace.swift capture/SentenceStudy.swift
 $(BUILD)/SayTests: adapters/say/SayStream.swift $(ENGINES)

@@ -3,15 +3,31 @@
 # Stop speech when Skydive hears you
 
 Leave **Barge-in** on for typed and spoken requests. To try an earlier
-stop, enable **Voice barge-in** in the menu and keep the Listening orb
-visible. The option is off at launch. Turning it off leaves ordinary
-request handling in place. Turning off **Barge-in** also turns off the
-early stop.
+stop, connect headphones, enable **Voice barge-in** in the menu and keep
+the Listening orb visible. The option starts off on every launch.
+Turning off **Barge-in** also turns off the early stop.
 
 Inkfall uses the indicator that Skydive already draws. Inkfall does not
 request microphone access, run an audio input, or wait for microphone
-setup. Skydive controls its own input. If another voice or speaker output
-lights up the orb, Inkfall may stop even if you intended to keep listening.
+setup. Skydive controls its own input. The orb can respond to background
+speech and to Inkfall’s own audio on speakers.
+
+## Which outputs qualify
+
+The [route check](../cmd/inkfall/HeadphoneOutput.swift) runs separately
+from request handling. The player must have one active output device that
+matches the default output. Every output stream on that device must report
+a headphone or headset terminal. Inkfall accepts Core Audio’s
+[headphone type](https://developer.apple.com/documentation/coreaudio/kaudiostreamterminaltypeheadphones)
+and the [numeric terminal codes](https://www.usb.org/sites/default/files/termt10.pdf#page=8)
+for headphones and headsets. It never guesses from a device name or from
+Bluetooth alone.
+
+Speakers, mixed outputs, virtual devices and unknown routes use request
+stops only. This can include headphones connected to a generic audio
+interface or a player whose output macOS cannot identify. A route change
+disarms the early stop for that playback. Inkfall checks again when the
+next playback starts.
 
 ## How it works
 
@@ -20,7 +36,8 @@ lights up the orb, Inkfall may stop even if you intended to keep listening.
    normal [capture checks](capture.md#what-happens-when-you-connect)
    remains mandatory. A missing meter leaves request stops available.
 2. When a built-in player signals playback, the [menu service](../cmd/inkfall/Session.swift)
-   issues a fresh token. The [existing debugger](../capture/OrbMeter.swift)
+   verifies its output, watches for changes and issues a fresh token
+   only for verified headphones. The [existing debugger](../capture/OrbMeter.swift)
    arms the meter on the next regular stop. It samples a baseline, then
    uses visual updates to decide when to check again. Steady redraws
    don't require a breakpoint on every frame.
@@ -30,8 +47,8 @@ lights up the orb, Inkfall may stop even if you intended to keep listening.
    After a quiet baseline it checks a new rise against another high reading
    90–750 ms later. Confirmation waits for a debugger stop and a redraw.
    These timings describe the filter. Actual stop latency varies.
-4. The service rejects a stop older than 500 ms or belonging to a previous
-   playback. A new request, playback ending or disabling the feature
+4. The service rechecks the output and rejects a stop at least 500 ms old
+   or belonging to a previous playback. A new request, playback ending or disabling the feature
    invalidates the token. An accepted stop silences the current reply
    and clears the queue until Skydive registers the next request.
 
@@ -53,9 +70,10 @@ listener stayed silent. The second line triggered a false stop. The flag
 was low 124 ms into playback, rose at 192 ms and confirmed at 390 ms.
 No new request arrived. The timing is consistent with speaker pickup,
 but a Boolean flag cannot identify the sound. The two-low-reading rule
-rejects this sequence in replay. The revised detector has not yet been
-verified with live audio. A successful interruption on a new request
-does not by itself establish that the earlier signal worked.
+rejects this sequence in replay. The service also prevents speaker
+playback from arming the detector at all. Simulated checks verified that a
+route change revokes a pending stop, including when notification delivery
+fails. Physical headphone interruption remains unverified.
 
 ## Why the microphone experiment was removed
 

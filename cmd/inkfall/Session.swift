@@ -72,6 +72,8 @@ final class Session {
     private var voiceBargeIn = false
     private var voiceControl: FileHandle?
     private var playbackToken: UInt64 = 0
+    private var outputPID: pid_t?
+    private var route: PlaybackRoute?
     private let activity = Logger(subsystem: "com.ericlewis.inkfall", category: "barge-in")
     private var capture: Child?
     private var speaker: Child?
@@ -183,7 +185,16 @@ final class Session {
         if let feedback {
             readLines(feedback.fileHandleForReading, limit: 256) { [weak process] line in
                 guard let process, self.speaker?.process === process else { return }
-                if line.elementsEqual("speaking".utf8) { self.playback(true) }
+                if line.elementsEqual("speaking".utf8) {
+                    self.playback(true, output: process.processIdentifier)
+                } else if line.starts(with: "speaking:".utf8), self.options.selection?.engine == .say,
+                          let pid = pid_t(String(decoding: line.dropFirst(9), as: UTF8.self)), pid > 1 {
+                    var info = proc_bsdinfo()
+                    let size = Int32(MemoryLayout.size(ofValue: info))
+                    let child = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size &&
+                        info.pbi_ppid == process.processIdentifier
+                    self.playback(true, output: child ? pid : nil)
+                }
                 if line.elementsEqual("quiet".utf8) { self.playback(false) }
             }
         }
@@ -262,13 +273,17 @@ final class Session {
     private func forward(_ line: Data) throws {
         let event = try JSONDecoder().decode(Event.self, from: line)
         if event.type == "voice_stop" {
-            let now = DispatchTime.now().uptimeNanoseconds
-            guard voiceBargeIn, bargeIn, listening, speaking, !muted,
-                  playbackToken != 0, event.playback == playbackToken,
-                  let time = event.time, time >= playbackToken, now >= time,
-                  now - time < 500_000_000 else { return }
-            activity.debug("Voice stop accepted")
-            muteCurrentReply()
+            guard let route, playbackToken != 0, event.playback == playbackToken,
+                  let time = event.time, time >= playbackToken else { return }
+            route.confirm { [weak self, weak route] verified in
+                guard let self, let route, self.route === route, self.playbackToken == event.playback,
+                      !self.stopping, self.speaking, self.bargeIn, self.voiceBargeIn else { return }
+                guard verified else { self.monitorPlayback(false); return }
+                let now = DispatchTime.now().uptimeNanoseconds
+                guard now >= time, now - time < 500_000_000 else { return }
+                self.activity.debug("Voice stop accepted")
+                self.muteCurrentReply()
+            }
             return
         }
         if event.type == "request_started" {
@@ -328,6 +343,7 @@ final class Session {
     private func loseVoiceControl() {
         guard let channel = voiceControl else { return }
         voiceControl = nil
+        route = nil
         playbackToken = 0
         try? channel.close()
         sendStatus("voice_unavailable")
@@ -336,24 +352,40 @@ final class Session {
     // Every new playback gets its own monotonic token. Invalidate it on
     // this queue before any subsequent request or renderer can take over.
     private func monitorPlayback(_ active: Bool) {
-        guard let control = voiceControl else { return }
-        let arm = active && voiceBargeIn && listening && !muted && !stopping
-        guard arm != (playbackToken != 0) else { return }
-        playbackToken = arm ? DispatchTime.now().uptimeNanoseconds : 0
+        guard active, voiceBargeIn, listening, !muted, !stopping, voiceControl != nil,
+              let outputPID else {
+            route = nil
+            setToken(0)
+            return
+        }
+        guard route == nil else { return }
+        let watch = PlaybackRoute(pid: outputPID)
+        route = watch
+        watch.start { [weak self, weak watch] verified in
+            guard let self, let watch, self.route === watch else { return }
+            guard verified else { self.monitorPlayback(false); return }
+            self.setToken(DispatchTime.now().uptimeNanoseconds)
+        }
+    }
+
+    private func setToken(_ token: UInt64) {
+        guard let control = voiceControl, playbackToken != token else { return }
+        playbackToken = token
         var value = playbackToken
         guard write(control.fileDescriptor, &value, 8) == 8 else {
             loseVoiceControl()
             return
         }
-        if arm { activity.debug("Voice playback armed") }
+        if token != 0 { activity.debug("Voice playback armed") }
         else { activity.debug("Voice playback disarmed") }
     }
 
-    private func playback(_ active: Bool) {
+    private func playback(_ active: Bool, output: pid_t? = nil) {
         // The player can start and finish before capture's separate diagnostic
         // pipe announces readiness. Keep only its latest state until then.
         guard !stopping, speaking != active else { return }
         speaking = active
+        outputPID = active ? output : nil
         monitorPlayback(active)
         if listening { sendStatus(active ? "speaking" : "quiet") }
     }

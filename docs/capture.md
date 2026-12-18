@@ -106,22 +106,25 @@ those signals to stop voice previews and change the waveform color.
 The service discards drop-in stdout, so a drop-in cannot report playback
 over that channel. The waveform can follow Skydive with capture disconnected.
 
-With [Voice barge-in](mic-barge-in.md), the service sends a playback token
-over a private pipe to the existing capture helper. The helper checks
+For [Voice barge-in](mic-barge-in.md), the service checks that the player
+is using verified headphones. The macOS player includes its `say` child’s
+PID in the private start message so the service checks the process that
+produces sound. Other built-ins play directly. The service sends a playback
+token over a private pipe to the existing capture helper. The helper checks
 Skydive’s speaking flag and sends a confirmed stop back in order with
 ordinary requests. The service consumes this message locally. The public
 JSON Lines stream and voice adapters receive no activity data.
 
 Each command on the private pipe is a 64-bit little-endian value. A
-nonzero value is the playback start time in monotonic nanoseconds. Zero
+nonzero value is the arming time in monotonic nanoseconds. Zero
 disarms the meter. At each debugger stop, the helper applies the newest
 queued command before reading the flag. An invalid stream or more than
 32 pending commands disables the meter. The menu receives
 `voice_unavailable` and continues using request events.
 
 A confirmed stop has type `voice_stop`, a `playback` token and a `time`
-on the same monotonic clock. The service checks the token and rejects
-stops that are at least 500 ms old. If the queue is full the helper can
+on the same monotonic clock. The service checks the token and the output
+route again and rejects stops at least 500 ms old. If the queue is full the helper can
 drop this hint. A new request still interrupts through the normal path.
 
 Changing voices replaces only the speech process. Changing barge-in controls
