@@ -227,6 +227,14 @@ private func checkLauncher(_ root: URL) throws {
     let offline = try run(discover, env: key)
     precondition(offline.calls.count == 1)
     offline.calls[0].check("InkfallCapture", discover)
+    let study = ["--unsafe-live", "--pid", "42", "--study-sentences"]
+    let metrics = try run(study, env: key)
+    precondition(metrics.calls.count == 1)
+    metrics.calls[0].check("InkfallCapture", study)
+    for flags in [["--pipe"], ["--dry-run"], ["--tts", "say"], ["--service"], ["--mode", "stream"]] {
+        try run(study + flags, 2)
+    }
+    try run(["--stdin", "--study-sentences"], 2)
     let local = try run(["--stdin", "--dry-run"], body: "input")
     precondition(local.calls.count == 1)
     local.calls[0].check("SaySpeaker", ["--mode", "complete", "--dry-run"], "input")

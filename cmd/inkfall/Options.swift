@@ -9,6 +9,7 @@ struct Options {
       --discover APP    Check a Skydive bundle without attaching.
       --unsafe-live     Attach to Skydive. LLDB pauses the app to copy each event.
       --pipe            Write JSON Lines to stdout without speech (also --tts none).
+      --study-sentences Measure early fragments silently. Output contains only metrics.
       --stdin           Read JSON Lines from stdin without attaching to Skydive.
       --list-engines [--json]  Show engines, voices and supported options.
       --adapter-dir     Print the folder for drop-in adapters.
@@ -28,6 +29,7 @@ struct Options {
 
     var live = false
     var pipe = false
+    var study = false
     var bargeIn = true
     var dryRun = false
     var service = false
@@ -58,6 +60,9 @@ struct Options {
                 guard !hasInput else { throw Failure("Select either --unsafe-live or --stdin.") }
                 hasInput = true
                 options.live = flag == "--unsafe-live"
+            case "--study-sentences":
+                guard !options.study else { throw Failure("Duplicate --study-sentences.") }
+                options.study = true
             case "--service":
                 guard !options.service else { throw Failure("Duplicate --service.") }
                 options.service = true
@@ -93,11 +98,12 @@ struct Options {
                 throw Failure("--pid requires --unsafe-live and a positive process ID.")
             }
         }
-        if options.service {
+        if options.service || options.study {
+            let flag = options.study ? "--study-sentences" : "--service"
             guard options.live, tts.isEmpty, options.mode.isEmpty, voice.isEmpty,
                   model == nil, speed == nil, settings.isEmpty,
-                  !options.dryRun, options.bargeIn else {
-                throw Failure("Use --service with --unsafe-live and an optional --pid only.")
+                  !options.dryRun, options.bargeIn, !(options.study && options.service) else {
+                throw Failure("Use \(flag) with --unsafe-live and an optional --pid only.")
             }
             return options
         }

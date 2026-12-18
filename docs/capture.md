@@ -99,6 +99,50 @@ whether new requests reach the player. **Stop Speaking** stops the player
 and skips lines until the next request. Closing the control pipe tells the
 service to stop audio and detach.
 
+## Measure early sentences
+
+This opt-in experiment compares two ways of reading a draft. **Raw** starts
+at the first byte. **After colon** starts immediately after the first
+`:`, preserving any spaces. A colon could be part of the answer itself.
+The experiment tests that assumption and never sends drafts to a player.
+
+Disconnect the menu app first. The same LLDB pause warning applies.
+Run from the repository root. The command writes **only measurement
+records** to stdout. It launches no voice adapter.
+
+```sh
+./run.sh --unsafe-live --study-sentences > sentence-study.jsonl
+```
+
+Ask Skydive for 30–50 varied replies. Include short answers, paragraphs,
+numbered instructions, times and decimals, quotations, URLs and a few
+interrupted requests. Keep a separate count of actual replies. Skydive
+can emit several commands per answer or several tasks per spoken request.
+Press **Ctrl-C** to detach and write the summary. Inspect it with `jq`.
+
+```sh
+jq 'select(.type == "sentence_study_summary")' sentence-study.jsonl
+```
+
+Each `sentence_study_command` row has run-local numbers, the outcome, and
+separate `raw` and `after_colon` measurements. The study keeps bounded
+draft prefixes in memory. Output omits prompts, text, headers, wire IDs and
+content hashes.
+
+| Field | How to read it |
+| --- | --- |
+| `early_matches` | A complete candidate sentence was an exact UTF-8 prefix of the finished line. |
+| `lead_ms` | Time from observing the candidate boundary to observing `ready`. Timestamps come from the debugger thread after resume. Updates in one stop share a timestamp and provide no measured lead. |
+| `early_corrections`, `early_other_tool` | A candidate differed from the finished line or came from a non-reply command. Both would risk speaking the wrong words. |
+| `cancelled`, `superseded`, `restarted`, `unfinished` | A candidate existed but could not be confirmed against a final line. |
+| `truncated_commands`, `skipped_updates` | Measurement limits were reached. Treat those samples as incomplete. |
+
+The detector requires following whitespace after ASCII sentence punctuation
+and checks common abbreviations. It can still misidentify sentence boundaries.
+Mean and maximum lead cover early matches only. The study measures text
+availability. Measuring time to first playable audio requires a separate
+renderer test. Normal playback still waits for `ready`.
+
 ## Troubleshooting
 
 | Symptom | What to check |

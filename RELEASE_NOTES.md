@@ -5,6 +5,10 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 
 ## What it does
 
+- Adds a [silent sentence study](docs/capture.md#measure-early-sentences)
+  that compares two draft prefixes with the completed text and measures
+  possible lead time. It never starts a voice adapter or changes normal
+  playback timing.
 - Adds a searchable ElevenLabs voice list in the menu. Load it with your
   session key, search locally, and select a voice by name. Manual ID
   entry is available for keys without permission to list voices.
@@ -51,6 +55,9 @@ app or CLI. Inkfall is available under the [MIT license](LICENSE).
 
 ## Validation
 
+- Synthetic sentence tests cover corrections, cancellations, punctuation,
+  same-packet timing and metadata-only output. A live 30–50 reply study
+  and time-to-first-audio measurements remain outstanding.
 - Simulated ElevenLabs voice listings cover pagination, filtering,
   duplicates, cancellation, access errors and redirect refusal. Live
   playback tests below used a voice ID and did not exercise account lookup.

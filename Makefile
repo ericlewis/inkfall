@@ -38,17 +38,17 @@ $(BUILD)/Fixture: tests/Fixture.swift Makefile
 $(BUILD)/DebuggerTests: $(filter-out capture/Main.swift,$(CAPTURE)) tests/DebuggerTests.swift $(LLDB_HEADERS) Makefile
 	$(call compile,-O -D CAPTURE_TESTS $(LLDB_FLAGS))
 test-debugger: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
-	@set -e; for mode in normal parser sinks overflow invalid cancel preflight unarmed setup watchdog idle stall; do $(BUILD)/DebuggerTests "$$mode"; done
+	@set -e; for mode in normal study parser sinks overflow invalid cancel preflight unarmed setup watchdog idle stall; do $(BUILD)/DebuggerTests "$$mode"; done
 test-livekit: $(BUILD)/DebuggerTests $(BUILD)/Fixture $(BUILD)/InkfallWatchdog
 	@$(BUILD)/DebuggerTests livekit
 
-TESTS = AdapterTests DiscoveryTests EventTests LauncherTests SayTests ElevenLabsTests ElevenLabsVoicesTests VoiceTests MonitorTests MenuTests WatchdogTests
+TESTS = AdapterTests DiscoveryTests EventTests SentenceStudyTests LauncherTests SayTests ElevenLabsTests ElevenLabsVoicesTests VoiceTests MonitorTests MenuTests WatchdogTests
 TEST_BINS = $(addprefix $(BUILD)/,$(TESTS))
 $(TEST_BINS): $(BUILD)/%: tests/%.swift Makefile
 	$(call compile,-warnings-as-errors)
 $(BUILD)/AdapterTests: $(ENGINES)
 $(BUILD)/DiscoveryTests: capture/Discovery.swift capture/Verification.swift
-$(BUILD)/EventTests: capture/Events.swift capture/Trace.swift
+$(BUILD)/EventTests $(BUILD)/SentenceStudyTests: capture/Events.swift capture/Trace.swift capture/SentenceStudy.swift
 $(BUILD)/SayTests: adapters/say/SayStream.swift
 $(BUILD)/VoiceTests: menu/LocalVoice.swift
 $(BUILD)/MonitorTests: menu/SkydiveMonitor.swift

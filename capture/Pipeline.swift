@@ -4,6 +4,7 @@ struct CaptureOptions {
     var diagnose = false
     var schema = false
     var trace = false
+    var study = false
     var marker: String?
 }
 
@@ -55,7 +56,7 @@ final class Pipeline {
         self.stderr = stderr
         decode = Lane("decode", limit: limit)
         processor = EventProcessor(diagnose: options.diagnose, schema: options.schema,
-                                   marker: options.marker, trace: options.trace,
+                                   marker: options.marker, trace: options.trace, study: options.study,
                                    emit: { [weak self] in self?.emit($0, delta: $1) },
                                    log: { [weak self] in self?.log($0) })
     }
@@ -72,7 +73,7 @@ final class Pipeline {
 
     // nil represents a failed register or memory read, ordered with any
     // other packets captured during the same stop.
-    func submit(_ bytes: Data?) {
+    func submit(_ bytes: Data?, at nanos: UInt64 = DispatchTime.now().uptimeNanoseconds) {
         let accepted = decode.submit {
             #if CAPTURE_TESTS
             self.beforeDecode?()
@@ -80,7 +81,7 @@ final class Pipeline {
             guard self.lock.withLock({ self.failure == nil }) else { return }
             guard let bytes else { return self.fail("runtime event validation failed: unreadable event") }
             do {
-                try autoreleasepool { try self.processor.process(bytes) }
+                try autoreleasepool { try self.processor.process(bytes, at: nanos) }
             } catch let error as EventFailure {
                 self.fail("runtime event validation failed: \(error.localizedDescription)")
             } catch {
@@ -112,6 +113,7 @@ final class Pipeline {
     func finish() throws {
         if !decode.drain(seconds: 2) { fail("capture worker failed to drain") }
         else {
+            if lock.withLock({ failure == nil }) { processor.finish() }
             if dropped > 0 { log("inkfall: dropped \(dropped) output events") }
             if processor.traceTruncated { fail("trace reached its \(EventProcessor.traceLimit)-entry limit") }
         }

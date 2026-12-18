@@ -4,11 +4,12 @@ import Foundation
 enum InkfallCapture {
     static let usage = """
     Usage: InkfallCapture --discover /path/to/Skydive.app
+           InkfallCapture --unsafe-live [--pid PID] --study-sentences
            InkfallCapture --unsafe-live [--pid PID] [--diagnose] [--diagnose-schema]
                           [--trace-updates] [--marker PHRASE]
 
     Live capture attaches LLDB and can pause or freeze Skydive.
-    Replies go to stdout as JSON Lines. Diagnostics go to stderr.
+    Study mode outputs metrics only. Diagnostics go to stderr.
     """
 
     static func main() {
@@ -37,6 +38,7 @@ enum InkfallCapture {
                     guard let raw = arguments.popFirst(), let pid = Int32(raw), pid > 0,
                           String(pid) == raw else { invalidArguments() }
                     selected = pid
+                case "--study-sentences" where !options.study: options.study = true
                 case "--diagnose": options.diagnose = true
                 case "--diagnose-schema": options.schema = true
                 case "--trace-updates": options.trace = true
@@ -47,7 +49,8 @@ enum InkfallCapture {
                 default: invalidArguments()
                 }
             }
-            guard live else { invalidArguments() }
+            guard live, !options.study || (!options.diagnose && !options.schema &&
+                  !options.trace && options.marker == nil) else { invalidArguments() }
             try capture(selected, options: options)
         } catch {
             var diagnostic = pollfd(fd: STDERR_FILENO, events: Int16(POLLOUT), revents: 0)

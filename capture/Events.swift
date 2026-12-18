@@ -221,6 +221,7 @@ final class EventProcessor {
     var traceTruncated: Bool { diagnostics.truncated }
     private let gate = EventGate()
     private let diagnostics: EventTrace
+    private let study: SentenceStudy?
     private let emit: (Data, Bool) -> Void
     private let log: (String) -> Void
     private let runID = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
@@ -231,15 +232,19 @@ final class EventProcessor {
     private var completed = Set<EventID>()
 
     init(diagnose: Bool = false, schema: Bool = false, marker: String? = nil, trace: Bool = false,
+         study: Bool = false,
          emit: @escaping (Data, Bool) -> Void, log: @escaping (String) -> Void) {
         self.emit = emit
         self.log = log
+        self.study = study ? SentenceStudy { emit($0, false) } : nil
         diagnostics = EventTrace(diagnose: diagnose, schema: schema, marker: marker, trace: trace, log: log)
     }
 
     func checkDeadline() throws { try gate.check() }
 
-    func process(_ payload: Data) throws {
+    func finish() { study?.finish() }
+
+    func process(_ payload: Data, at nanos: UInt64 = DispatchTime.now().uptimeNanoseconds) throws {
         try checkDeadline()
         var json = WireJSON(payload)
         let event = try json.decode()
@@ -266,6 +271,15 @@ final class EventProcessor {
             completed.removeAll()
         }
         if kind == "session.closed" { active.removeAll() }
+        // Never assemble speech or log event fields during a study.
+        if let study {
+            if kind == "session.created" || kind == "session.closed" { study.endSession() }
+            for task in requests {
+                if let id = EventID(task["id"]), tasks.insert(id).inserted { study.requestStarted() }
+            }
+            for update in updates { study.observe(update, at: nanos) }
+            return
+        }
         if validation != .pending {
             if validation == .first { log("inkfall: runtime event format verified") }
             diagnostics.observe(event, kind: kind, updates: updates, session: session)

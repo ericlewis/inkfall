@@ -20,8 +20,11 @@ struct Tools {
         return command
     }
 
-    func capture(pid: String) -> Process {
-        helper("InkfallCapture", ["--unsafe-live"] + (pid.isEmpty ? [] : ["--pid", pid]))
+    func capture(pid: String, study: Bool = false) -> Process {
+        var args = ["--unsafe-live"]
+        if !pid.isEmpty { args += ["--pid", pid] }
+        if study { args.append("--study-sentences") }
+        return helper("InkfallCapture", args)
     }
 
     func listEngines(json: Bool) throws {
@@ -130,7 +133,9 @@ enum Inkfall {
                 fputs("inkfall: \(error.localizedDescription)\n", stderr)
                 exit(2)
             }
-            if options.pipe { try execute(tools.capture(pid: options.pid)) }
+            if options.pipe || options.study {
+                try execute(tools.capture(pid: options.pid, study: options.study))
+            }
             if !options.live {
                 let key = ProcessInfo.processInfo.environment["ELEVENLABS_API_KEY"] ?? ""
                 try execute(tools.speaker(options, key: key))

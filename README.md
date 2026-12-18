@@ -126,7 +126,8 @@ voices and options it advertises. Only select players you trust.
 
 All three built-in players support barge-in. Inkfall [waits for each line
 to be confirmed](docs/adapters.md#what-streams-and-when) before sending
-it to a voice.
+it to a voice. The [silent sentence study](docs/capture.md#measure-early-sentences)
+measures how much earlier a sentence might be available without speaking drafts.
 
 ### Voca
 

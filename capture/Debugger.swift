@@ -206,9 +206,10 @@ struct DebugSession {
             guard process.Continue().Success() || process.GetState() == lldb.eStateRunning else {
                 throw CaptureError("LLDB could not resume Skydive")
             }
-            metrics.record(DispatchTime.now().uptimeNanoseconds - started)
+            let resumed = DispatchTime.now().uptimeNanoseconds
+            metrics.record(resumed - started)
             try pulse()
-            for packet in packets { pipeline.submit(packet) }
+            for packet in packets { pipeline.submit(packet, at: resumed) }
         }
     }
 }

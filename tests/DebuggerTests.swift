@@ -44,6 +44,12 @@ private func packets(_ mode: String) -> [Data] {
     }
     func batch(_ entry: String) -> Data { Data(#"{"type":"computer.commands","updates":[\#(entry)]}"#.utf8) }
     let wrong = batch(ready("skip", "wrong caller"))
+    if mode == "study" {
+        let request = #"{"type":"memory.update","update":{"upsert_tasks":[{"id":"private-id","source":"typed","request":"private prompt"}]}}"#
+        return [Data(request.utf8), wrong, Data(request.utf8),
+                batch(#"{"op":"delta","command_id":"private","append":"text1:Hello. "}"#),
+                batch(ready("private", "Hello. A second sentence."))]
+    }
     if mode == "livekit" {
         let first = batch(ready("a","At limit"))
         let other = batch(ready("b","Too big"))
@@ -170,7 +176,8 @@ enum DebuggerTests {
         let watchdog = try Watchdog(target: child.processIdentifier)
         defer { watchdog.stop() }
         let io = TestIO(mode)
-        let pipeline = Pipeline(options: CaptureOptions(trace: mode == "sinks" || mode == "invalid"),
+        let pipeline = Pipeline(options: CaptureOptions(trace: mode == "sinks" || mode == "invalid",
+                                                        study: mode == "study"),
                                 limit: mode == "overflow" ? 1 : 64,
                                 stdout: io.receive, stderr: io.log)
         if ["parser", "invalid", "overflow"].contains(mode) {
@@ -233,6 +240,14 @@ enum DebuggerTests {
             precondition(io.replies.isEmpty)
         } else if mode == "invalid" {
             precondition(io.replies.isEmpty && !logs.contains("private") && !logs.contains("update trace:"))
+        } else if mode == "study" {
+            let rows = try io.replies.map { try JSONSerialization.jsonObject(with: $0) as! [String: Any] }
+            precondition(rows.count == 2 && rows[0]["type"] as? String == "sentence_study_command")
+            precondition(rows[1]["type"] as? String == "sentence_study_summary" && rows[1]["requests"] as? Int == 1)
+            let metric = rows[0]["after_colon"] as! [String: Any]
+            precondition(metric["matches"] as? Bool == true && (metric["lead_ms"] as? Double ?? 0) > 0)
+            let output = logs + String(decoding: io.replies.joined(), as: UTF8.self)
+            precondition(!output.contains("Hello") && !output.contains("private") && !output.contains("wrong caller"))
         } else if mode != "overflow" {
             let events = try io.replies.map { try JSONSerialization.jsonObject(with: $0) as! [String:String] }
             if mode == "livekit" {
