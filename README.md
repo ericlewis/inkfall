@@ -366,6 +366,10 @@ Inkfall [verifies signatures and finds the capture locations](docs/capture.md)
 each time you connect. If it can’t verify the installed files, it refuses
 to attach. Once attached, it checks the event format before forwarding text.
 
+When a Skydive update moved the receive call, the running Inkfall menu app
+[found the new location and reconnected automatically](RELEASE_NOTES.md#live-capture-after-a-skydive-update).
+Skydive displayed “Violet harbor” and ElevenLabs read it aloud once.
+
 ## Privacy and safety
 
 Inkfall keeps no reply history. The menu saves voice preferences locally
@@ -413,7 +417,7 @@ See the [security policy](SECURITY.md) for details and private reporting.
 The next checks build on the [live results and simulations](RELEASE_NOTES.md#validation).
 
 - [x] Verify [automatic discovery and synthetic LiveKit replies](docs/capture.md#verification) on two signed Skydive builds.
-- [ ] Verify live reply capture on the second Skydive build.
+- [x] Verify live reply capture on the second Skydive build.
 - [ ] Measure early-sentence accuracy and time to first audio across varied replies.
 - [ ] Verify live playback and interruption for each optional cloud adapter.
 - [x] Verify barge-in with a spoken Skydive request and live ElevenLabs audio.

@@ -166,11 +166,26 @@ silicon. Its prebuilt capture helper requires Xcode at
 
 ## Validation
 
-- Automatic discovery passed on two signed Skydive builds. The receive
-  call moved in the second build. Both v0.2.0 and the development CLI
-  found it without a code change. Synthetic messages passed through both
-  LiveKit frameworks in a test process. Live replies on the second build
-  remain unverified.
+### Live capture after a Skydive update
+
+On macOS 27.3, updating ChatGPT to `26.1215.40051` replaced Skydive
+`26.1214.1002552` with `26.1217.1002610`. The receive call moved to a
+different offset in the new build.
+
+- **Offline discovery.** The CLI from the published v0.2.0 ZIP and the
+  development CLI verified both signed builds and found the new location
+  without a code change. A separate test process passed synthetic messages
+  through both LiveKit frameworks.
+- **Live playback.** The existing local Inkfall menu app reconnected
+  automatically. We verified that the running process loaded the Skydive
+  and LiveKit files checked before installation. The listener confirmed
+  that “Violet harbor” appeared on screen and ElevenLabs read it aloud
+  once. The same session stayed connected past the 120-second startup check.
+
+The v0.2.0 ZIP was tested offline only for this update. The live check
+covered one reply and did not test interruption or measure audio latency.
+
+### Playback, capture and menu checks
 
 - The [retired mic detector](docs/mic-barge-in.md) caused playback
   attenuation and output restarts. Its final speaker test played clearly
@@ -291,9 +306,10 @@ standalone ElevenLabs check used simulated input.
 
 ## Release limits
 
-- Live testing covers one Skydive build. Other signed builds must pass the
-  same checks. If no compatible task or completed text command arrives within
-  120 seconds or 256 messages, Inkfall detaches and exits with an error.
+- We verified live reply capture on two signed Skydive builds. Each new
+  build must pass the same checks. If no compatible task or completed text
+  command arrives within 120 seconds or 256 messages, Inkfall detaches and
+  exits with an error.
 - LLDB can pause Skydive. An early prototype froze the app. The independent
   watchdog intervenes after five seconds of suspension or missing debugger
   progress. Shorter pauses are still possible.

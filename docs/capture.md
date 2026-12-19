@@ -76,8 +76,8 @@ receive path. It skips other callers and messages larger than 256 KiB.
 While Skydive is stopped, Inkfall copies the bytes in one read and requests
 resume. An ordered worker then parses the JSON and assembles lines. If the
 worker queue overflows or fails to drain, capture ends with an error.
-[Validation results](../RELEASE_NOTES.md#validation) cover offline discovery
-on two builds and live replies on one.
+[Validation results](../RELEASE_NOTES.md#live-capture-after-a-skydive-update)
+cover offline discovery and live reply capture on two signed Skydive builds.
 
 macOS can suspend a task for a breakpoint without flagging the process as
 stopped. The debugger loop signals the watchdog after resuming and during
