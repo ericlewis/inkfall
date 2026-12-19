@@ -154,13 +154,13 @@ helper links LLDB. You can run the prebuilt CLI’s `--stdin` and
 `--list-engines` modes without installing developer tools. Building the
 menu app from source requires full Xcode.
 
-The v0.2.0 ZIP targets macOS 27 on Apple silicon. Its capture helper looks
-for LLDB in `/Applications/Xcode.app/Contents/SharedFrameworks` first and
+The v0.2.1 ZIP targets macOS 26.0 on Apple silicon. The v0.2.0 ZIP
+requires macOS 27. Both capture helpers look for LLDB in
+`/Applications/Xcode.app/Contents/SharedFrameworks` first and
 `/Library/Developer/CommandLineTools/Library/PrivateFrameworks` second.
 The v0.1.1 ZIP checks the same locations in reverse order.
 
-Source builds from `main` target macOS 26.0 on Apple silicon.
-[Package.swift](../Package.swift) puts the selected toolchain first.
+For source builds, [Package.swift](../Package.swift) puts the selected toolchain first.
 A build made with a custom Xcode location uses that location for its
 Xcode path. Xcode can build an Intel slice of a package dependency even
 when building an Apple silicon app. Only the ARM64 slice imports

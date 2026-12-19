@@ -11,14 +11,14 @@
 </p>
 
 <p align="center">
-  <a href="#download-the-app"><img src="https://img.shields.io/badge/v0.2.0-macOS%2027%2B%20%C2%B7%20Apple%20silicon-353a44" alt="v0.2.0 requires macOS 27 or later on Apple silicon"></a>
+  <a href="#download-the-app"><img src="https://img.shields.io/badge/v0.2.1-macOS%2026%2B%20%C2%B7%20Apple%20silicon-353a44" alt="v0.2.1 requires macOS 26 or later on Apple silicon"></a>
   <a href="#download-the-app"><img src="https://img.shields.io/badge/Developer%20ID-notarized-28764b" alt="Developer ID signed and notarized by Apple"></a>
   <a href="RELEASE_NOTES.md"><img src="https://img.shields.io/badge/status-experimental-c74214" alt="Experimental"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-353a44" alt="MIT license"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ericlewis/inkfall/releases/download/v0.2.0/Inkfall-v0.2.0-macOS-arm64.zip">Download v0.2.0</a> ·
+  <a href="https://github.com/ericlewis/inkfall/releases/download/v0.2.1/Inkfall-v0.2.1-macOS-arm64.zip">Download v0.2.1</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#menu-bar">Menu bar</a> ·
   <a href="#command-line">Command line</a> ·
@@ -58,8 +58,7 @@ into a caption window or a file.
 
 ## Quick start
 
-The **v0.2.0 download** requires **macOS 27 or later on Apple silicon**.
-[Build from `main`](#build-from-source) for a macOS 26 deployment target.
+Inkfall v0.2.1 requires **macOS 26.0 or later on Apple silicon**.
 Live capture requires access to
 [Skydive](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac).
 The downloaded app needs Apple’s [Command Line Tools](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools)
@@ -69,9 +68,9 @@ and read piped text without developer tools.
 
 ### Download the app
 
-[**Download Inkfall v0.2.0**](https://github.com/ericlewis/inkfall/releases/download/v0.2.0/Inkfall-v0.2.0-macOS-arm64.zip) ·
-[SHA-256 checksum](https://github.com/ericlewis/inkfall/releases/download/v0.2.0/Inkfall-v0.2.0-macOS-arm64.zip.sha256) ·
-[Release notes](https://github.com/ericlewis/inkfall/releases/tag/v0.2.0)
+[**Download Inkfall v0.2.1**](https://github.com/ericlewis/inkfall/releases/download/v0.2.1/Inkfall-v0.2.1-macOS-arm64.zip) ·
+[SHA-256 checksum](https://github.com/ericlewis/inkfall/releases/download/v0.2.1/Inkfall-v0.2.1-macOS-arm64.zip.sha256) ·
+[Release notes](https://github.com/ericlewis/inkfall/releases/tag/v0.2.1)
 
 The app is signed with Developer ID and notarized by Apple. The ZIP
 includes the CLI, macOS and ElevenLabs players, both Voca models and
@@ -87,8 +86,7 @@ targets macOS 14 on Apple silicon. That build is ad hoc signed and unnotarized.
 
 ### Build from source
 
-The `main` branch targets **macOS 26.0 or later on Apple silicon**. Building
-the menu requires **Xcode 27** with Swift 6.4. Check the
+Building the menu requires **Xcode 27** with Swift 6.4. Check the
 [Xcode host requirements](https://developer.apple.com/xcode/system-requirements/)
 for your Mac. Xcode 27.3 itself needs macOS 26.6 or later.
 
@@ -96,14 +94,13 @@ For the CLI alone, Command Line Tools 27 are enough. Use `./run.sh --help`
 in place of `./menu.sh` below.
 
 ```sh
-git clone --branch main --depth 1 https://github.com/ericlewis/inkfall.git
+git clone --branch v0.2.1 --depth 1 https://github.com/ericlewis/inkfall.git
 cd inkfall
 ./menu.sh
 ```
 
-To build from the published source, use `--branch v0.2.0` instead. That
-tag targets macOS 27. Local builds are ad hoc signed and include macOS
-speech and ElevenLabs.
+To try the latest development changes, use `--branch main` instead.
+Local builds are ad hoc signed and include macOS speech and ElevenLabs.
 [Voca](#voca) is an optional setup step. Reopen it with `open .build/Inkfall.app`.
 
 ### Connect to Skydive

@@ -9,9 +9,9 @@ Developer ID archives. Both builds use the same SwiftPM menu module and
 
 Apple [requires an app project for a Swift package](https://developer.apple.com/documentation/xcode/building-swift-packages-or-swift-playground-app-projects-with-xcode-cloud).
 Select the shared **Inkfall** scheme in the native project. The bundle ID
-is `com.ericlewis.inkfall`. The app uses automatic signing. On `main`, the
-Swift package, native project and [app metadata](../menu/Info.plist)
-target macOS 26.0 on Apple silicon. The v0.2.0 release targets macOS 27.
+is `com.ericlewis.inkfall`. The app uses automatic signing. The Swift
+package, native project and [app metadata](../menu/Info.plist) target
+macOS 26.0 on Apple silicon, matching the v0.2.1 download.
 
 In Xcode’s Report navigator, choose **Cloud → Inkfall → Default → main**.
 The workflow builds the **Inkfall** scheme for macOS after pushes to
@@ -90,6 +90,7 @@ app. Xcode records the submission status in the archive.
 ```sh
 version=$(plutil -extract CFBundleShortVersionString raw menu/Info.plist)
 build=$(plutil -extract CFBundleVersion raw menu/Info.plist)
+minimum=$(plutil -extract LSMinimumSystemVersion raw menu/Info.plist)
 out="$HOME/Downloads/Inkfall-v$version-$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$out"
 archive="$out/Inkfall.xcarchive"
@@ -139,6 +140,11 @@ ditto -xk "$zip" check
 app=check/Inkfall.app
 test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version"
 test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = "$build"
+test "$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")" = "$minimum"
+for binary in "$app/Contents/MacOS/Inkfall" "$app"/Contents/Helpers/{inkfall,InkfallCapture,InkfallWatchdog,SaySpeaker,ElevenLabsSpeaker}; do
+  test "$(lipo -archs "$binary")" = arm64
+  test "$(xcrun vtool -show-build "$binary" | awk '$1 == "minos" { print $2 }')" = "$minimum"
+done
 codesign --verify --deep --strict "$app"
 xcrun stapler validate "$app"
 spctl --assess --type execute --verbose=4 "$app"

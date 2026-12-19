@@ -1,16 +1,29 @@
 # Inkfall release notes
 
-## Unreleased
+## [v0.2.1](https://github.com/ericlewis/inkfall/releases/tag/v0.2.1) · December 18, 2026
 
-- [Source builds from `main`](README.md#build-from-source) now target
-  macOS 26.0 on Apple silicon. The published v0.2.0 ZIP still requires
-  macOS 27. Testing on a Mac running macOS 26 is still pending.
+**The notarized app now targets macOS 26.0 on Apple silicon.**
+If v0.2.0 asked you to upgrade to macOS 27, download v0.2.1 instead.
+
+[Download Inkfall v0.2.1](https://github.com/ericlewis/inkfall/releases/download/v0.2.1/Inkfall-v0.2.1-macOS-arm64.zip) ·
+[SHA-256 checksum](https://github.com/ericlewis/inkfall/releases/download/v0.2.1/Inkfall-v0.2.1-macOS-arm64.zip.sha256)
+
+Quit Inkfall, unzip the download and replace `Inkfall.app` in Applications.
+The ZIP includes the CLI, macOS speech, ElevenLabs and both Voca models.
+Apple’s Command Line Tools are enough for live capture. See the
+[quick start](README.md#quick-start) for installation and permissions.
+
 - The ElevenLabs picker uses rounded form fields on macOS 26 and keeps
   the capsule search field on macOS 27.
-- App packaging keeps the ARM64 slice of each helper. CI checks the
-  architecture and minimum macOS version of the app and five core helpers.
-- The [LiveKit test](docs/capture.md#verification) accepts a signed
-  `Skydive.app` path so you can check a downloaded update before installing it.
+- The menu app and its five core helpers ship as ARM64 executables.
+  CI checks each binary’s architecture and minimum macOS version.
+- The [LiveKit fixture](docs/capture.md#verification) can test a signed
+  `Skydive.app` before installation. The debugger tests now stop on a
+  missed startup signal and identify which wait failed.
+
+We checked the deployment targets and tested on macOS 27.3. A launch on
+macOS 26 remains unverified. The [live Skydive update check](#live-capture-after-a-skydive-update)
+used an existing local menu build.
 
 ## [v0.2.0](https://github.com/ericlewis/inkfall/releases/tag/v0.2.0) · December 18, 2026
 
@@ -19,8 +32,9 @@
 [SHA-256 checksum](https://github.com/ericlewis/inkfall/releases/download/v0.2.0/Inkfall-v0.2.0-macOS-arm64.zip.sha256)
 
 **Compatibility change.** The minimum macOS version rises from 14 to 27.
-If you’re running an older version of macOS, keep
-[v0.1.1](https://github.com/ericlewis/inkfall/releases/tag/v0.1.1).
+For macOS 26, use [v0.2.1](https://github.com/ericlewis/inkfall/releases/tag/v0.2.1).
+For older systems, [v0.1.1](https://github.com/ericlewis/inkfall/releases/tag/v0.1.1)
+targets macOS 14.
 On macOS 27, quit Inkfall, unzip the download and replace the app in
 Applications. macOS may ask for Keychain access again.
 

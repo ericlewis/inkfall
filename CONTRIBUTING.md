@@ -22,11 +22,11 @@ For a new issue, include the following.
 
 ## Build and test
 
-The app and CLI on `main` target **macOS 26.0 on Apple silicon**. Build
-with Swift 6.4 and a compatible toolchain. For example,
+The app and CLI target **macOS 26.0 on Apple silicon**. Build with
+Swift 6.4 and a compatible toolchain. For example,
 [Xcode 27.3](https://developer.apple.com/xcode/system-requirements/)
-requires a build Mac running macOS 26.6 or later. The published v0.2.0
-ZIP and its source tag still target macOS 27.
+requires a build Mac running macOS 26.6 or later. To run Inkfall on
+macOS 26 without building it, [download v0.2.1](README.md#download-the-app).
 
 | Task | [Command Line Tools 27](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools) | [Xcode 27](https://developer.apple.com/xcode/system-requirements) |
 | --- | --- | --- |
